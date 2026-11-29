@@ -45,10 +45,20 @@ async function exerciseId(page, name) {
 
 async function openTraining(page) {
   await page.goto(`${BASE}/#training`);
+  await page.reload();
   await page.waitForSelector('.cta');
   await page.click('.cta');
-  await page.waitForSelector('.ex-card');
-  await page.waitForTimeout(300);
+  await page.waitForSelector('.tp-page');
+  await page.waitForTimeout(400);
+}
+
+// Zur Seite einer Übung wischen (Vollbild-Training), liefert den Seiten-Selektor
+async function goToExercise(page, name) {
+  const index = await page.$$eval('.tp-page', (pages, name) => pages.findIndex((p) => p.querySelector('.tp-name')?.textContent.split(' + ').includes(name)), name);
+  if (index < 0) throw new Error(`Seite für ${name} fehlt`);
+  await page.evaluate((index) => { const pager = document.querySelector('.tp-pager'); pager.scrollTo({ left: index * pager.clientWidth }); }, index);
+  await page.waitForTimeout(250);
+  return `.tp-page:nth-child(${index + 1})`;
 }
 
 function finish(errors) {
@@ -56,4 +66,4 @@ function finish(errors) {
   process.exitCode = failures ? 1 : 0;
 }
 
-module.exports = { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, finish };
+module.exports = { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, goToExercise, finish };

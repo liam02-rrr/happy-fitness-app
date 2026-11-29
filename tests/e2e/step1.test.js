@@ -1,6 +1,6 @@
 // Nach dem ersten echten Training: Reihenfolge im Training und Gewichtslisten (Stationen: stations.test.js)
 const path = require('path');
-const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, finish } = require('./helpers.js');
+const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, goToExercise, finish } = require('./helpers.js');
 
 (async () => {
   const { browser, page, errors } = await launch();
@@ -29,7 +29,6 @@ const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, f
   const fly = await exerciseId(page, 'Butterfly');
   await startSession(page, [lat, fly, cc], { muscleGroups: ['back', 'chest', 'core'] });
   await openTraining(page);
-  const ccCard = '.ex-card:has(.ex-name:text-is("Cable Crunch unten"))';
   const ccLoads = await page.evaluate(async (cc) => {
     const d = await import('/js/db.js');
     const s = (await d.getAll('sessions')).find((x) => x.status === 'active');
@@ -37,8 +36,9 @@ const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, f
     return (await d.getAll('sets')).filter((x) => x.entryId === e.id).sort((a, b) => a.index - b.index).map((x) => x.weight);
   }, cc);
   ok(ccLoads.every((w) => [15, 19, 24, 28, 33, 37, 42].includes(w)), 'Vorschlag nutzt nur Gewichte aus der Liste: ' + ccLoads.join(','));
-  await page.click(`${ccCard} .set-compact-text >> nth=2`);
-  const row = `${ccCard} .set-row.is-open`;
+  const ccCard = await goToExercise(page, 'Cable Crunch unten');
+  await page.click(`${ccCard} .tp-chip >> nth=2`);
+  const row = `${ccCard} .tp-editor`;
   await page.fill(`${row} .set-input >> nth=0`, '24'); await page.press(`${row} .set-input >> nth=0`, 'Tab');
   await page.click(`${row} [aria-label="Gewicht mehr"]`);
   ok(await page.inputValue(`${row} .set-input >> nth=0`) === '28', '+ springt von 24 auf 28');
@@ -48,16 +48,16 @@ const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, f
   ok(await page.inputValue(`${row} .set-input >> nth=0`) === '19', '− springt zurück auf 19');
 
   // ---- Reihenfolge im Training ----
-  const names = () => page.$$eval('.ex-card .ex-name', (els) => els.map((e) => e.textContent).join(','));
+  const names = () => page.$$eval('.tp-page .tp-name', (els) => els.map((e) => e.textContent).join(','));
   ok(await names() === 'Latziehen,Butterfly,Cable Crunch unten', 'Ausgangsreihenfolge');
-  await page.click(`${ccCard} .ex-menu`);
+  await page.click(`${await goToExercise(page, 'Cable Crunch unten')} .ex-menu`);
   ok(!(await page.$('.sheet button:has-text("Nach unten")')), 'Letzte Übung: kein „Nach unten“');
   await page.click('.sheet button:has-text("Nach oben")');
-  await page.waitForFunction(() => [...document.querySelectorAll('.ex-card .ex-name')].map((e) => e.textContent).join(',') === 'Latziehen,Cable Crunch unten,Butterfly');
+  await page.waitForFunction(() => [...document.querySelectorAll('.tp-page .tp-name')].map((e) => e.textContent).join(',') === 'Latziehen,Cable Crunch unten,Butterfly');
   ok(true, 'Cable Crunch nach oben verschoben');
-  await page.click('.ex-card:has(.ex-name:text-is("Latziehen")) .ex-menu');
+  await page.click(`${await goToExercise(page, 'Latziehen')} .ex-menu`);
   await page.click('.sheet button:has-text("Nach unten")');
-  await page.waitForFunction(() => [...document.querySelectorAll('.ex-card .ex-name')].map((e) => e.textContent).join(',') === 'Cable Crunch unten,Latziehen,Butterfly');
+  await page.waitForFunction(() => [...document.querySelectorAll('.tp-page .tp-name')].map((e) => e.textContent).join(',') === 'Cable Crunch unten,Latziehen,Butterfly');
   const orders = await page.evaluate(async () => {
     const d = await import('/js/db.js');
     const s = (await d.getAll('sessions')).find((x) => x.status === 'active');
@@ -65,7 +65,7 @@ const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, f
     return (await d.getAll('entries')).filter((e) => e.sessionId === s.id).sort((a, b) => a.order - b.order).map((e) => `${e.order}:${ex.get(e.exerciseId)}`).join(',');
   });
   ok(orders === '1:Cable Crunch unten,2:Latziehen,3:Butterfly', 'Reihenfolge gespeichert: ' + orders);
-  await page.reload(); await page.waitForSelector('.cta'); await page.click('.cta'); await page.waitForSelector('.ex-card');
+  await page.reload(); await page.waitForSelector('.cta'); await page.click('.cta'); await page.waitForSelector('.tp-page');
   ok(await names() === 'Cable Crunch unten,Latziehen,Butterfly', 'Reihenfolge bleibt nach Neuladen');
   await page.click('.view-back'); await page.waitForTimeout(300);
   await page.evaluate(async () => {

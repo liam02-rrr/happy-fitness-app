@@ -3,7 +3,7 @@ import { icons } from './icons.js';
 
 // Vollbild-Ansicht über den Tabs (z. B. Übung bearbeiten). Die Tab-Leiste wird solange ausgeblendet.
 // onBack ersetzt das Schließen beim Tippen auf „Zurück“ (z. B. für Abläufe in mehreren Schritten).
-export function openView({ title, content, footer, onClose, onBack }) {
+export function openView({ title, content, footer, onClose, onBack, action }) {
   let closed = false;
   const close = () => {
     if (closed) return;
@@ -19,7 +19,8 @@ export function openView({ title, content, footer, onClose, onBack }) {
   const view = h('div', { class: 'view', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
     h('header', { class: 'view-header' },
       h('button', { type: 'button', class: 'view-back', onclick: () => (onBack ? onBack() : close()) }, icon(icons.back), 'Zurück'),
-      h('h1', { class: 'view-title' }, title)
+      h('h1', { class: 'view-title' }, title),
+      action && h('button', { type: 'button', class: 'view-action', onclick: action.onClick }, action.label)
     ),
     h('div', { class: 'view-body' }, content),
     footer && h('footer', { class: 'view-footer' }, footer)

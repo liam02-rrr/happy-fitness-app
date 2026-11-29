@@ -1,5 +1,6 @@
-// Aktives Training (SPEC.md, Abschnitt 6.2): Übungskarten, Sätze loggen, Drop-Ketten, RIR, Notizen,
-// Supersets mit Runden, Komplexe, Pausentimer und Abschluss. Jede Änderung wird sofort gespeichert.
+// Aktives Training (SPEC.md, Abschnitt 6.2): eine Übung pro Bildschirm, wischen zwischen den Übungen.
+// Sätze loggen, Drop-Ketten, RIR, Notizen, Supersets mit Runden, Komplexe, Pausentimer und Abschluss.
+// Jede Änderung wird sofort gespeichert.
 // mode 'edit': dieselbe Oberfläche zum nachträglichen Bearbeiten oder Nachtragen (SPEC 6.3), ohne Timer.
 // Sätze werden mit dem Vorschlag des Algorithmus vorausgefüllt (SPEC 7); über jedem Satz steht der
 // passende Satz vom letzten Mal. Übungen lassen sich im Training ersetzen, entfernen und bearbeiten.
@@ -12,7 +13,7 @@ import { segmented, pills } from './controls.js';
 import { photoUrl } from './photo.js';
 import { formatDate, todayISO, plural } from './format.js';
 import { createRestTimer, unlockAudio } from './rest-timer.js';
-import { loadStepper, repsStepper, setSummary, typeBadge, rirPicker, checkButton, usesLevelSteps } from './set-row.js';
+import { loadStepper, repsStepper, setSummary, typeBadge, rirPicker, usesLevelSteps } from './set-row.js';
 import { MUSCLE_GROUPS, groupLabel } from '../models/muscles.js';
 import { listExercises, displayName, saveExercise } from '../models/exercises.js';
 import { listEquipment, optionsFor, withStation, displayNameWith, lastChoice, newEquipment, saveEquipment } from '../models/equipment.js';
@@ -148,11 +149,16 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
   }
 
   const timer = createRestTimer();
-  const expanded = new Set();
+  // Fokus = Satz, der gerade dran ist; Seiten = eine Übung pro Bildschirm (Superset: eine Seite je Übung)
   let focus = null;
+  let pages = [];
+  let pageIndex = 0;
+  const selected = new Map(); // entryId → setId, der auf der Seite ausgewählt ist
+  const openNotes = new Set();
 
-  const list = h('div', { class: 'active-list' });
-  const unitEls = new Map();
+  const pager = h('div', { class: 'tp-pager' });
+  const dots = h('div', { class: 'tp-dots', 'aria-hidden': 'true' });
+  const titleButton = h('button', { type: 'button', class: 'tp-title', onclick: () => openOverview() });
 
   // ---- Hilfsfunktionen ----
 
@@ -178,6 +184,7 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
 
   const mainIndexLabel = (set, sets) => sets.filter((s) => !s.dropFrom).indexOf(set) + 1;
   const lastSetFor = (entry, set) => matchingLastSet(set, setsOf(entry), lastByEntry.get(entry.id)?.sets);
+  const typeLabel = (set) => ({ warmup: 'Aufwärmen', volume: 'Volumen', intense: 'Intensiv', drop: 'Drop' }[set.setType] ?? '');
 
   // Passender Satz einer anderen Bewegung im Komplex (gleiche Runde, gleiche Drop-Tiefe)
   function partnerSet(leadSet, leadSets, entry) {
@@ -239,111 +246,134 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
         return;
       }
     }
-    focus = nextOpenSet(unitIndex);
+    // Weitere offene Sätze dieser Übung zuerst, sonst die nächste Übung
+    const sameEntryOpen = setsOf(entry).find((s) => !s.done);
+    focus = sameEntryOpen ? { entryId: entry.id, setId: sameEntryOpen.id, unitIndex } : nextOpenSet(unitIndex);
     if (live && !set.dropFrom && focus) timer.start(restFor(set));
   }
 
-  function rerender(unitIndex) {
-    const old = unitEls.get(unitIndex);
-    if (!old) return renderAll();
-    const el = renderUnit(units[unitIndex], unitIndex);
-    old.replaceWith(el);
-    unitEls.set(unitIndex, el);
+  // Alte Aufrufe: eine Einheit neu zeichnen = alles neu zeichnen (wenige Seiten)
+  function rerender() {
+    renderAll();
   }
 
   function scrollToFocus() {
     if (!focus) return;
-    requestAnimationFrame(() => {
-      list.querySelector(`[data-set-id="${focus.setId}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    });
+    const index = pages.findIndex((page) => page.entries.some((entry) => entry.id === focus.entryId));
+    if (index >= 0) goToPage(index, true);
   }
 
-  // ---- Darstellung ----
+  // ---- Seiten ----
 
-  function lastLine(entry, exercise, last, complexMembers) {
-    if (!last) return h('p', { class: 'last-line' }, 'Erstes Mal – noch keine Werte');
+  function buildPages() {
+    pages = units.flatMap((unit, unitIndex) => (unit.kind === 'superset'
+      ? unit.entries.map((entry, member) => ({ unit, unitIndex, entry, member, entries: [entry] }))
+      : [{ unit, unitIndex, entry: unit.entries[0], member: 0, entries: unit.entries }]));
+  }
+
+  // Ausgewählter Satz einer Übung: Fokus, sonst Auswahl, sonst erster offener, sonst letzter
+  function currentSet(entry) {
+    const sets = setsOf(entry);
+    if (focus?.entryId === entry.id) {
+      const set = sets.find((s) => s.id === focus.setId);
+      if (set) return set;
+    }
+    return sets.find((s) => s.id === selected.get(entry.id)) ?? sets.find((s) => !s.done) ?? sets.at(-1) ?? null;
+  }
+
+  function goToPage(index, smooth = false) {
+    pageIndex = Math.max(0, Math.min(pages.length - 1, index));
+    pager.scrollTo({ left: pageIndex * pager.clientWidth, behavior: smooth ? 'smooth' : 'auto' });
+    updateChrome();
+  }
+
+  function updateChrome() {
+    const page = pages[pageIndex];
+    titleButton.replaceChildren(
+      h('span', { class: 'tp-title-main' }, pages.length ? `Übung ${pageIndex + 1} von ${pages.length}` : 'Training'),
+      h('span', { class: 'tp-title-sub' }, page ? nameOf(page.entry) : 'Übersicht')
+    );
+    dots.replaceChildren(...pages.map((p, i) => {
+      const done = p.entries.every((entry) => setsOf(entry).length > 0 && setsOf(entry).every((s) => s.done));
+      return h('span', { class: `tp-dot${i === pageIndex ? ' is-active' : ''}${done ? ' is-done' : ''}` });
+    }));
+  }
+
+  let scrollTimer = null;
+  pager.addEventListener('scroll', () => {
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      const index = Math.round(pager.scrollLeft / Math.max(1, pager.clientWidth));
+      if (index !== pageIndex) {
+        pageIndex = index;
+        updateChrome();
+      }
+    }, 80);
+  });
+
+  function renderAll() {
+    buildPages();
+    pageIndex = Math.min(pageIndex, Math.max(0, pages.length - 1));
+    pager.replaceChildren(...(pages.length ? pages.map(renderPage) : [emptyPage()]));
+    requestAnimationFrame(() => { pager.scrollLeft = pageIndex * pager.clientWidth; });
+    updateChrome();
+  }
+
+  function emptyPage() {
+    return h('section', { class: 'tp-page' },
+      h('div', { class: 'tp-scroll' },
+        h('div', { class: 'card placeholder' },
+          h('p', { class: 'card-title' }, 'Keine Übungen im Training'),
+          h('button', { type: 'button', class: 'btn btn-primary', onclick: openAddExercise }, icon(icons.plus), 'Übung hinzufügen'))));
+  }
+
+  // „Letztes Mal“: alle Sätze der letzten Ausführung als gut lesbare Kacheln
+  function lastCard(entry, exercise, last, complexMembers) {
+    if (!last) {
+      return h('section', { class: 'tp-card tp-last' },
+        h('p', { class: 'tp-card-label' }, 'Letztes Mal'),
+        h('p', { class: 'last-line' }, 'Erstes Mal – noch keine Werte'));
+    }
     const sets = last.sets;
-    const groups = [];
+    const chips = [];
     for (const set of sets) {
-      let text;
-      if (complexMembers) {
-        const reps = complexMembers.map((member) => {
+      const reps = complexMembers
+        ? complexMembers.map((member) => {
           const own = lastByEntry.get(member.id)?.sets ?? [];
           return own.find((o) => o.index === set.index && dropDepth(o, own) === dropDepth(set, sets))?.reps ?? '–';
-        }).join('/');
-        text = setSummary(set, exercise, reps);
-      } else {
-        text = setSummary(set, exercise);
-      }
-      if (set.dropFrom && groups.length) groups[groups.length - 1] += ` → ${text}`;
-      else groups.push(text);
+        }).join('/')
+        : set.reps;
+      chips.push(h('span', { class: `tp-last-chip${set.dropFrom ? ' is-drop' : ''}` },
+        set.dropFrom && '↳ ', h('span', { class: 'num' }, setSummary(set, exercise, reps)),
+        set.rir != null && h('small', {}, ` RIR ${set.rir}`)));
     }
-    return h('p', { class: 'last-line' },
-      h('strong', {}, `Letztes Mal · ${formatDate(last.session.date)}`),
-      !last.sameContext && h('span', { class: 'last-context' }, ' · anderer Kontext'),
-      last.otherGrip && h('span', { class: 'last-context' }, last.entry.gripId ? ` · mit ${equipmentById.get(last.entry.gripId)?.name ?? 'anderem Griff'}` : ' · ohne Griff'),
-      h('br'),
-      groups.join(' · ')
-    );
+    return h('section', { class: 'tp-card tp-last' },
+      h('p', { class: 'tp-card-label' }, `Letztes Mal · ${formatDate(last.session.date)}`),
+      h('p', { class: 'last-line' },
+        !last.sameContext && h('span', { class: 'last-context' }, 'anderer Kontext '),
+        last.otherGrip && h('span', { class: 'last-context' }, last.entry.gripId ? `mit ${equipmentById.get(last.entry.gripId)?.name ?? 'anderem Griff'}` : 'ohne Griff')),
+      h('div', { class: 'tp-last-chips' }, chips),
+      last.entry.note && h('p', { class: 'ex-last-note' }, `Notiz: ${last.entry.note}`));
   }
 
-  function exerciseHeader(entry, exercise, extra, { showVariants = true } = {}) {
-    const url = photoUrl(exercise.photo);
-    const last = lastByEntry.get(entry.id);
-    const base = exerciseById.get(entry.exerciseId);
+  // Taktik in Klartext: Begründung des Vorschlags und Zielbereich
+  function tacticCard(entry, exercise) {
     const suggestion = entry.suggestion;
-    return h('div', { class: 'ex-header' },
-      h('span', { class: 'ex-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : exercise.name.charAt(0).toUpperCase()),
-      h('div', { class: 'ex-title' },
-        h('div', { class: 'ex-name-row' },
-          h('p', { class: 'ex-name' }, exercise.name),
-          base && h('button', { type: 'button', class: 'ex-menu', 'aria-label': `Optionen für ${exercise.name}`, onclick: () => openEntryMenu(entry) }, icon(icons.more))
-        ),
-        h('p', { class: 'ex-meta' }, [base?.useStations ? null : exercise.location, groupLabel(exercise.muscleGroup), exercise.unilateral ? 'einseitig' : null].filter(Boolean).join(' · ')),
-        showVariants && base?.useStations && equipmentPicker(entry, base, 'station'),
-        showVariants && base?.useGrips && equipmentPicker(entry, base, 'grip'),
-        exercise.setupNotes && h('p', { class: 'ex-setup' }, icon(icons.settings), exercise.setupNotes),
-        suggestion && h('p', { class: 'ex-suggestion' },
-          h('span', { class: 'ex-suggestion-label' }, 'Vorschlag'),
-          suggestion.reason,
-          suggestion.uncertain && h('span', { class: 'mini-chip mini-chip-warning' }, 'unsicher')),
-        extra,
-        last?.entry.note && h('p', { class: 'ex-last-note' }, `Notiz vom letzten Mal: ${last.entry.note}`)
-      )
-    );
+    const ranges = exercise.repRanges?.intense ?? settings.intenseRange;
+    const intense = setsOf(entry).filter((set) => set.setType === 'intense' && !set.dropFrom);
+    const target = exercise.type === 'time' ? null
+      : `${intense.length ? `${intense.length} Intensivsätze · ` : ''}Ziel ${ranges.min}–${ranges.max} Wdh. · RIR ${settings.intenseRIR}`;
+    if (!suggestion && !target) return null;
+    return h('section', { class: 'tp-card tp-tactic ex-suggestion' },
+      h('p', { class: 'tp-card-label ex-suggestion-label' }, 'Taktik heute', suggestion?.uncertain && h('span', { class: 'mini-chip mini-chip-warning' }, 'unsicher')),
+      suggestion && h('p', { class: 'tp-tactic-reason' }, suggestion.reason),
+      target && h('p', { class: 'tp-tactic-target' }, target));
   }
 
-  // Station bzw. Griff als Foto-Pillen; die zuletzt genutzte ist vorausgewählt, „+ Neu“ legt direkt eine an
-  function equipmentPicker(entry, exercise, kind) {
-    const options = optionsFor(exercise, equipment, kind);
-    const current = kind === 'station' ? entry.stationId : entry.gripId;
-    return h('div', { class: 'equipment-picker' },
-      h('span', { class: 'equipment-picker-label' }, kind === 'station' ? 'Station' : 'Griff'),
-      h('div', { class: 'equipment-pills' },
-        options.map((item) => {
-          const url = photoUrl(item.photo);
-          return h('button', {
-            type: 'button',
-            class: `equipment-pill${item.id === current ? ' is-active' : ''}`,
-            'aria-pressed': String(item.id === current),
-            onclick: () => (kind === 'station' ? chooseStation(entry, item.id) : chooseGrip(entry, item.id === current ? null : item.id)),
-          },
-            h('span', { class: 'equipment-pill-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : item.name.charAt(0).toUpperCase()),
-            item.name);
-        }),
-        h('button', { type: 'button', class: 'equipment-pill equipment-pill-add', onclick: () => newEquipmentQuick(entry, exercise, kind) }, '+ Neu')
-      )
-    );
-  }
-
-  function noteField(entries) {
-    const entry = entries[0];
+  function noteField(entry) {
     let timeout = null;
     const textarea = h('textarea', {
-      class: 'field field-area',
-      rows: 2,
-      placeholder: 'Notiz zu dieser Übung',
-      value: entry.note ?? '',
+      class: 'field field-area', rows: 2, placeholder: 'Notiz zu dieser Übung', value: entry.note ?? '',
       oninput: () => {
         clearTimeout(timeout);
         timeout = setTimeout(() => {
@@ -352,147 +382,179 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
         }, NOTE_SAVE_DELAY);
       },
     });
-    const wrapper = h('div', { class: 'ex-note', hidden: !entry.note }, textarea);
-    const toggle = h('button', {
-      type: 'button',
-      class: 'ex-action',
-      onclick: () => {
-        wrapper.hidden = !wrapper.hidden;
-        if (!wrapper.hidden) textarea.focus();
-      },
-    }, 'Notiz');
-    return { wrapper, toggle };
+    return h('div', { class: 'ex-note', hidden: !entry.note && !openNotes.has(entry.id) }, textarea);
   }
 
-  // Satz-Zeilen einer Übung (bei Komplex: Hauptbewegung, Partner werden mitgeführt)
-  function setRows(unit, unitIndex) {
-    const lead = unit.entries[0];
+  function renderPage(page) {
+    const { unit, unitIndex } = page;
+    const isComplex = unit.kind === 'complex';
+    const lead = isComplex ? unit.entries[0] : page.entry;
+    const members = isComplex ? unit.entries : [lead];
+    const base = exerciseById.get(lead.exerciseId);
     const exercise = exerciseOf(lead);
     const sets = setsOf(lead);
-    const isComplex = unit.kind === 'complex';
-    const members = isComplex ? unit.entries : [lead];
+    const set = currentSet(lead);
+    const url = photoUrl(stationOf(lead)?.photo && !base?.photo ? stationOf(lead).photo : base?.photo);
+    const names = unit.entries.map((entry) => exerciseById.get(entry.exerciseId)?.name ?? '?');
 
-    const applyAll = async (set, changes) => {
+    let badge = null;
+    if (unit.kind === 'superset') {
+      const rounds = Math.max(...unit.entries.map((entry) => setsOf(entry).filter((s) => !s.dropFrom).length));
+      const doneRounds = Math.min(...unit.entries.map((entry) => setsOf(entry).filter((s) => !s.dropFrom && s.done).length));
+      badge = `Superset ${page.member + 1}/${unit.entries.length} · Runde ${Math.min(doneRounds + 1, rounds)}/${rounds}`;
+    } else if (isComplex) {
+      badge = 'Komplex · ein Gewicht';
+    }
+
+    const hero = h('header', { class: `tp-hero${url ? ' has-photo' : ''}`, style: url ? `background-image: url("${url}")` : null },
+      h('div', { class: 'tp-hero-top' },
+        badge ? h('span', { class: 'chip tp-badge' }, badge) : h('span'),
+        base && h('button', { type: 'button', class: 'ex-menu', 'aria-label': `Optionen für ${exercise.name}`, onclick: () => openEntryMenu(lead) }, icon(icons.more))),
+      h('div', { class: 'tp-hero-text' },
+        h('h2', { class: 'tp-name ex-name' }, isComplex ? names.join(' + ') : exercise.name),
+        h('p', { class: 'tp-meta' }, [base?.useStations ? null : exercise.location, groupLabel(exercise.muscleGroup), exercise.unilateral ? 'einseitig' : null].filter(Boolean).join(' · '))));
+
+    const strip = h('div', { class: 'tp-strip', role: 'tablist', 'aria-label': 'Sätze' }, sets.map((s) => {
+      const repsText = isComplex ? members.map((member) => (member === lead ? s : partnerSet(s, sets, member))?.reps ?? '–').join('/') : s.reps;
+      return h('button', {
+        type: 'button',
+        class: `tp-chip${s.done ? ' is-done' : ''}${s === set ? ' is-current' : ''}${s.dropFrom ? ' is-drop' : ''}`,
+        dataset: { setId: s.id },
+        role: 'tab',
+        'aria-selected': String(s === set),
+        onclick: () => {
+          selected.set(lead.id, s.id);
+          focus = { entryId: lead.id, setId: s.id, unitIndex };
+          renderAll();
+        },
+      },
+        typeBadge(s),
+        h('span', { class: 'tp-chip-text num' }, setSummary(s, exercise, repsText)),
+        s.done && h('span', { class: 'tp-chip-check' }, icon(icons.check)));
+    }));
+
+    return h('section', { class: 'tp-page', dataset: { entryId: lead.id } },
+      h('div', { class: 'tp-scroll' },
+        hero,
+        base?.useStations && !isComplex && equipmentPicker(lead, base, 'station'),
+        base?.useGrips && !isComplex && equipmentPicker(lead, base, 'grip'),
+        exercise.setupNotes && h('p', { class: 'ex-setup' }, icon(icons.settings), exercise.setupNotes),
+        live && tacticCard(lead, exercise),
+        strip,
+        set ? setEditor(unit, unitIndex, lead, members, exercise, sets, set) : h('p', { class: 'hint' }, 'Noch keine Sätze.'),
+        h('div', { class: 'ex-actions tp-actions' },
+          h('button', { type: 'button', class: 'ex-action', onclick: () => addSet(isComplex ? unit : { kind: 'single', entries: [lead] }, unitIndex) }, icon(icons.plus), isComplex ? 'Runde' : 'Satz'),
+          set?.done && !sets.some((s) => s.dropFrom === set.id) && set.setType !== 'warmup'
+            && h('button', { type: 'button', class: 'ex-action drop-btn', onclick: () => addDrop(isComplex ? unit : { kind: 'single', entries: [lead] }, unitIndex, set) }, '+ Drop'),
+          h('button', {
+            type: 'button', class: 'ex-action',
+            onclick: () => {
+              openNotes.add(lead.id);
+              renderAll();
+              requestAnimationFrame(() => pager.querySelector(`[data-entry-id="${lead.id}"] .ex-note textarea`)?.focus());
+            },
+          }, 'Notiz')),
+        noteField(lead),
+        lastCard(lead, exercise, lastByEntry.get(lead.id), isComplex ? unit.entries : null)
+      ),
+      h('div', { class: 'tp-bottom' }, bottomAction(page, unit, unitIndex, lead, members, exercise, sets, set))
+    );
+  }
+
+  // Großer Haken unten im Daumenbereich; sind alle Sätze erledigt: weiter zur nächsten Übung
+  function bottomAction(page, unit, unitIndex, lead, members, exercise, sets, set) {
+    const allDone = sets.length > 0 && sets.every((s) => s.done);
+    // Erst wenn kein Satz gezielt angetippt ist (sonst: Haken zum Wieder-Öffnen)
+    const picked = selected.has(lead.id) || focus?.entryId === lead.id;
+    if (allDone && !picked) {
+      const next = pages.findIndex((p, i) => i > pages.indexOf(page) && p.entries.some((e) => setsOf(e).some((s) => !s.done)));
+      return h('button', {
+        type: 'button', class: 'btn btn-primary btn-block tp-next',
+        onclick: () => (next >= 0 ? goToPage(next, true) : openFinish()),
+      }, next >= 0 ? 'Weiter zur nächsten Übung' : live ? 'Alles erledigt · Training beenden' : 'Fertig · speichern');
+    }
+    if (!set) return null;
+    return h('button', {
+      type: 'button',
+      class: `set-check tp-check${set.done ? ' is-done' : ''}`,
+      'aria-label': set.done ? 'Satz als offen markieren' : 'Satz abhaken',
+      onclick: () => toggleDone(unit, unitIndex, lead, members, exercise, sets, set),
+    }, icon(icons.check), h('span', {}, set.done ? 'Erledigt · antippen zum Öffnen' : 'Satz abhaken'));
+  }
+
+  async function toggleDone(unit, unitIndex, lead, members, exercise, sets, set) {
+    unlockAudio();
+    const applyAll = async (changes) => {
       for (const member of members) {
         const target = member === lead ? set : partnerSet(set, sets, member);
         if (target) await updateSet(member, target, changes);
       }
     };
-
-    return sets.map((set) => {
-      const depth = dropDepth(set, sets);
-      const isFocus = focus?.setId === set.id;
-      const isOpen = isFocus || expanded.has(set.id);
-      const lastInChain = !sets.some((s) => s.dropFrom === set.id);
-
-      const repsText = isComplex
-        ? members.map((member) => (member === lead ? set : partnerSet(set, sets, member))?.reps ?? '–').join('/')
-        : set.reps;
-
-      if (!isOpen) {
-        return h('div', {
-          class: `set-row is-compact${set.done ? ' is-done' : ''}`,
-          style: depth ? `--depth: ${depth}` : null,
-          dataset: { setId: set.id },
-        },
-          typeBadge(set),
-          h('button', {
-            type: 'button',
-            class: 'set-compact-text',
-            onclick: () => {
-              expanded.add(set.id);
-              rerender(unitIndex);
-            },
-          },
-            h('span', { class: 'num' }, setSummary(set, exercise, repsText)),
-            set.rir != null && h('span', { class: 'set-rir num' }, ` · RIR ${set.rir}`)
-          ),
-          set.done && lastInChain && set.setType !== 'warmup' && h('button', { type: 'button', class: 'drop-btn', onclick: () => addDrop(unit, unitIndex, set) }, '+ Drop'),
-          set.done ? h('span', { class: 'set-done-mark', 'aria-label': 'Erledigt' }, icon(icons.check)) : null
-        );
+    if (!set.done) {
+      const missingLoad = exercise.type === 'time' ? set.seconds == null
+        : usesLevelSteps(exercise) ? set.level == null
+        : exercise.type === 'weight' || exercise.type === 'assisted' ? set.weight == null : false;
+      if (missingLoad || (exercise.type !== 'time' && set.reps == null)) {
+        toast(exercise.type === 'time' ? 'Bitte Sekunden eintragen.' : 'Bitte Gewicht/Stufe und Wiederholungen eintragen.', { variant: 'danger' });
+        return;
       }
+      await applyAll({ done: true });
+      selected.delete(lead.id);
+      advance(unitIndex, lead, set);
+      renderAll();
+      scrollToFocus();
+    } else {
+      await applyAll({ done: false });
+      focus = { entryId: lead.id, setId: set.id, unitIndex };
+      renderAll();
+    }
+  }
 
-      if (!set.done) {
-        for (const member of members) {
-          const target = member === lead ? set : partnerSet(set, sets, member);
-          if (target) prefill(member, target);
-        }
+  // Eingabe des ausgewählten Satzes: groß, mit „Letztes Mal“ für genau diesen Satz
+  function setEditor(unit, unitIndex, lead, members, exercise, sets, set) {
+    const isComplex = unit.kind === 'complex';
+    const applyAll = async (changes) => {
+      for (const member of members) {
+        const target = member === lead ? set : partnerSet(set, sets, member);
+        if (target) await updateSet(member, target, changes);
       }
-
-      const title = set.dropFrom ? 'Drop' : `Satz ${mainIndexLabel(set, sets)}`;
-      const lastSet = lastSetFor(lead, set);
-      const lastReps = isComplex && lastSet
-        ? members.map((member) => matchingLastSet(member === lead ? set : partnerSet(set, sets, member) ?? set, setsOf(member), lastByEntry.get(member.id)?.sets)?.reps ?? '–').join('/')
-        : lastSet?.reps;
-      const loadInput = loadStepper(set, exercise, settings, (changes) => applyAll(set, changes));
-
-      let repsInputs;
-      if (exercise.type === 'time') {
-        repsInputs = null;
-      } else if (isComplex) {
-        repsInputs = h('div', { class: 'complex-reps' }, members.map((member) => {
-          const target = member === lead ? set : partnerSet(set, sets, member);
-          const memberExercise = exerciseById.get(member.exerciseId);
-          return h('div', { class: 'complex-rep-row' },
-            h('span', { class: 'complex-rep-name' }, memberExercise?.name ?? 'Bewegung'),
-            repsStepper(target?.reps, (reps) => target && updateSet(member, target, { reps }), `Wiederholungen ${memberExercise?.name ?? ''}`)
-          );
-        }));
-      } else {
-        repsInputs = repsStepper(set.reps, (reps) => updateSet(lead, set, { reps }), 'Wiederholungen', exercise.unilateral);
+    };
+    if (!set.done) {
+      for (const member of members) {
+        const target = member === lead ? set : partnerSet(set, sets, member);
+        if (target) prefill(member, target);
       }
+    }
+    const lastSet = lastSetFor(lead, set);
+    const lastReps = isComplex && lastSet
+      ? members.map((member) => matchingLastSet(member === lead ? set : partnerSet(set, sets, member) ?? set, setsOf(member), lastByEntry.get(member.id)?.sets)?.reps ?? '–').join('/')
+      : lastSet?.reps;
 
-      const toggleDone = async () => {
-        unlockAudio();
-        if (!set.done) {
-          const missingLoad = exercise.type === 'time' ? set.seconds == null
-            : usesLevelSteps(exercise) ? set.level == null
-            : exercise.type === 'weight' || exercise.type === 'assisted' ? set.weight == null : false;
-          if (missingLoad || (exercise.type !== 'time' && set.reps == null)) {
-            toast(exercise.type === 'time' ? 'Bitte Sekunden eintragen.' : 'Bitte Gewicht/Stufe und Wiederholungen eintragen.', { variant: 'danger' });
-            return;
-          }
-          await applyAll(set, { done: true });
-          expanded.delete(set.id);
-          advance(unitIndex, lead, set);
-          renderAll();
-          scrollToFocus();
-        } else {
-          await applyAll(set, { done: false });
-          focus = { entryId: lead.id, setId: set.id, unitIndex };
-          rerender(unitIndex);
-        }
-      };
+    let repsInputs = null;
+    if (exercise.type !== 'time' && isComplex) {
+      repsInputs = h('div', { class: 'complex-reps' }, members.map((member) => {
+        const target = member === lead ? set : partnerSet(set, sets, member);
+        const memberExercise = exerciseById.get(member.exerciseId);
+        return h('div', { class: 'complex-rep-row' },
+          h('span', { class: 'complex-rep-name' }, memberExercise?.name ?? 'Bewegung'),
+          repsStepper(target?.reps, (reps) => target && updateSet(member, target, { reps }), `Wiederholungen ${memberExercise?.name ?? ''}`));
+      }));
+    } else if (exercise.type !== 'time') {
+      repsInputs = repsStepper(set.reps, (reps) => updateSet(lead, set, { reps }), 'Wiederholungen', exercise.unilateral);
+    }
 
-      return h('div', {
-        class: `set-row is-open${set.done ? ' is-done' : ''}${isFocus ? ' is-focus' : ''}`,
-        style: depth ? `--depth: ${depth}` : null,
-        dataset: { setId: set.id },
-      },
-        h('div', { class: 'set-head' },
-          typeBadge(set, (setType) => applyAll(set, { setType }).then(() => rerender(unitIndex))),
-          h('span', { class: 'set-title' }, title),
-          set.targetRir != null && !set.done && h('span', { class: 'set-target' }, `Ziel RIR ${set.targetRir}`),
-          !isFocus && h('button', {
-            type: 'button',
-            class: 'set-collapse',
-            onclick: () => {
-              expanded.delete(set.id);
-              rerender(unitIndex);
-            },
-          }, 'Zuklappen'),
-          h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Satz löschen', onclick: () => removeSet(unit, unitIndex, set) }, icon(icons.trash))
-        ),
-        h('p', { class: 'set-last' }, lastSet
-          ? ['Letztes Mal: ', h('span', { class: 'num' }, setSummary(lastSet, exercise, lastReps)), lastSet.rir != null ? ` · RIR ${lastSet.rir}` : '']
-          : 'Letztes Mal: –'),
-        h('div', { class: `set-inputs${repsInputs && !isComplex ? ' is-pair' : ''}` }, loadInput, repsInputs),
-        h('div', { class: 'set-foot' },
-          rirPicker(set.rir, (rir) => applyAll(set, { rir })),
-          checkButton(set.done, toggleDone)
-        )
-      );
-    });
+    return h('section', { class: `tp-editor set-row is-open${set.done ? ' is-done' : ''} is-focus`, dataset: { setId: set.id } },
+      h('div', { class: 'set-head' },
+        typeBadge(set, (setType) => applyAll({ setType }).then(() => renderAll())),
+        h('span', { class: 'set-title' }, set.dropFrom ? 'Drop' : `Satz ${mainIndexLabel(set, sets)} · ${typeLabel(set)}`),
+        set.targetRir != null && !set.done && h('span', { class: 'set-target' }, `Ziel RIR ${set.targetRir}`),
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Satz löschen', onclick: () => removeSet(isComplex ? unit : { kind: 'single', entries: [lead] }, unitIndex, set) }, icon(icons.trash))),
+      h('p', { class: 'set-last' }, lastSet
+        ? ['Letztes Mal: ', h('span', { class: 'num' }, setSummary(lastSet, exercise, lastReps)), lastSet.rir != null ? ` · RIR ${lastSet.rir}` : '']
+        : 'Letztes Mal: –'),
+      h('div', { class: `set-inputs tp-inputs${repsInputs && !isComplex ? ' is-pair' : ''}` },
+        loadStepper(set, exercise, settings, (changes) => applyAll(changes)), repsInputs),
+      rirPicker(set.rir, (rir) => applyAll({ rir })));
   }
 
   async function addSet(unit, unitIndex) {
@@ -517,8 +579,7 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
       leadSet ??= set;
     }
     focus = { entryId: lead.id, setId: leadSet.id, unitIndex };
-    rerender(unitIndex);
-    scrollToFocus();
+    renderAll();
   }
 
   // Drop anhängen: leichter (zwei Stufen), gleiche Wiederholungen als Startwert
@@ -542,8 +603,7 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
       leadDrop ??= drop;
     }
     focus = { entryId: lead.id, setId: leadDrop.id, unitIndex };
-    rerender(unitIndex);
-    scrollToFocus();
+    renderAll();
   }
 
   // Zwei echte Stufen leichter (Gewichtsliste, Assistenz = mehr Hilfe)
@@ -575,60 +635,59 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
       setsByEntry.set(member.id, await getSets(member.id));
     }
     if (focus?.setId === set.id) focus = nextOpenSet(unitIndex);
-    rerender(unitIndex);
+    selected.delete(lead.id);
+    renderAll();
   }
 
-  function exerciseCard(unit, unitIndex, entry) {
-    const exercise = exerciseOf(entry);
-    const note = noteField([entry]);
-    const subUnit = { kind: 'single', entries: [entry] };
-    return h('article', { class: 'ex-card', dataset: { entryId: entry.id } },
-      exerciseHeader(entry, exercise, lastLine(entry, exercise, lastByEntry.get(entry.id))),
-      h('div', { class: 'set-list' }, setRows(subUnit, unitIndex)),
-      h('div', { class: 'ex-actions' },
-        h('button', { type: 'button', class: 'ex-action', onclick: () => addSet(subUnit, unitIndex) }, icon(icons.plus), 'Satz'),
-        note.toggle
-      ),
-      note.wrapper
+  // Station bzw. Griff als Foto-Pillen; die zuletzt genutzte ist vorausgewählt, „+ Neu“ legt direkt eine an
+  function equipmentPicker(entry, exercise, kind) {
+    const options = optionsFor(exercise, equipment, kind);
+    const current = kind === 'station' ? entry.stationId : entry.gripId;
+    return h('div', { class: 'equipment-picker' },
+      h('span', { class: 'equipment-picker-label' }, kind === 'station' ? 'Station' : 'Griff'),
+      h('div', { class: 'equipment-pills' },
+        options.map((item) => {
+          const url = photoUrl(item.photo);
+          return h('button', {
+            type: 'button',
+            class: `equipment-pill${item.id === current ? ' is-active' : ''}`,
+            'aria-pressed': String(item.id === current),
+            onclick: () => (kind === 'station' ? chooseStation(entry, item.id) : chooseGrip(entry, item.id === current ? null : item.id)),
+          },
+            h('span', { class: 'equipment-pill-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : item.name.charAt(0).toUpperCase()),
+            item.name);
+        }),
+        h('button', { type: 'button', class: 'equipment-pill equipment-pill-add', onclick: () => newEquipmentQuick(entry, exercise, kind) }, '+ Neu')
+      )
     );
   }
 
-  function renderUnit(unit, unitIndex) {
-    if (unit.kind === 'single') return exerciseCard(unit, unitIndex, unit.entries[0]);
-
-    if (unit.kind === 'complex') {
-      const lead = unit.entries[0];
-      const exercise = exerciseOf(lead);
-      const note = noteField([lead]);
-      const names = unit.entries.map((entry) => exerciseById.get(entry.exerciseId)?.name ?? '?');
-      return h('article', { class: 'ex-card ex-complex', dataset: { entryId: lead.id } },
-        h('p', { class: 'eyebrow eyebrow-complex' }, 'Komplex · ein Gewicht, ohne Pause'),
-        exerciseHeader(lead, { ...exercise, name: names.join(' + ') }, lastLine(lead, exercise, lastByEntry.get(lead.id), unit.entries), { showVariants: false }),
-        h('div', { class: 'set-list' }, setRows(unit, unitIndex)),
-        h('div', { class: 'ex-actions' },
-          h('button', { type: 'button', class: 'ex-action', onclick: () => addSet(unit, unitIndex) }, icon(icons.plus), 'Runde'),
-          note.toggle
-        ),
-        note.wrapper
-      );
-    }
-
-    // Superset: Klammer links, Runde x/y
-    const rounds = Math.max(...unit.entries.map((entry) => setsOf(entry).filter((s) => !s.dropFrom).length));
-    const doneRounds = Math.min(...unit.entries.map((entry) => setsOf(entry).filter((s) => !s.dropFrom && s.done).length));
-    return h('section', { class: 'superset' },
-      h('p', { class: 'eyebrow' }, `Superset · Runde ${Math.min(doneRounds + 1, rounds)}/${rounds}`),
-      h('div', { class: 'superset-body' }, unit.entries.map((entry) => exerciseCard(unit, unitIndex, entry)))
-    );
-  }
-
-  function renderAll() {
-    unitEls.clear();
-    list.replaceChildren(...units.map((unit, index) => {
-      const el = renderUnit(unit, index);
-      unitEls.set(index, el);
-      return el;
-    }));
+  // Übersicht aller Übungen: springen, hinzufügen; Sortieren, Ersetzen usw. über „⋯“ auf der Seite
+  function openOverview() {
+    const rows = pages.map((page, index) => {
+      const sets = page.entries.flatMap((entry) => setsOf(entry));
+      const lead = page.entries[0];
+      const done = setsOf(lead).filter((s) => s.done).length;
+      const total = setsOf(lead).length;
+      const url = photoUrl(exerciseById.get(lead.exerciseId)?.photo);
+      return h('button', {
+        type: 'button', class: `variant-card tp-overview-row${index === pageIndex ? ' is-current' : ''}`,
+        onclick: () => { close(); goToPage(index, false); },
+      },
+        h('span', { class: 'variant-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : nameOf(lead).charAt(0).toUpperCase()),
+        h('span', { class: 'variant-text' },
+          h('span', { class: 'variant-name' }, page.unit.kind === 'complex' ? page.entries.map((e) => exerciseById.get(e.exerciseId)?.name).join(' + ') : nameOf(lead)),
+          h('span', { class: 'variant-summary' }, [page.unit.kind === 'superset' ? 'Superset' : page.unit.kind === 'complex' ? 'Komplex' : null, `${done}/${total} Sätze`].filter(Boolean).join(' · '))),
+        sets.length && sets.every((s) => s.done) ? h('span', { class: 'set-done-mark' }, icon(icons.check)) : h('span', { class: 'variant-recording-action' }, '›'));
+    });
+    const close = openView({
+      title: 'Übersicht',
+      content: h('div', { class: 'form' },
+        h('div', { class: 'stack-sm' }, rows),
+        h('button', { type: 'button', class: 'btn btn-secondary btn-block', onclick: () => { close(); openAddExercise(); } }, icon(icons.plus), 'Übung hinzufügen'),
+        h('p', { class: 'hint' }, 'Reihenfolge ändern, ersetzen oder entfernen: auf der Übung oben rechts „⋯“.')),
+      footer: h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: () => { close(); openFinish(); } }, live ? 'Training beenden' : 'Fertig'),
+    });
   }
 
   // ---- Abschluss ----
@@ -788,9 +847,10 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     await normalizeEntries();
     // Aufwärmsatz hängt an der ersten Übung je Muskelgruppe → noch offene Vorschläge neu rechnen
     await prepareAll();
-    renderAll();
     const moved = units[target];
-    requestAnimationFrame(() => list.querySelector(`[data-entry-id="${moved.entries[0].id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    renderAll();
+    const page = pages.findIndex((p) => p.entries.includes(moved.entries[0]));
+    if (page >= 0) goToPage(page, false);
     toast(delta < 0 ? 'Nach oben verschoben' : 'Nach unten verschoben');
   }
 
@@ -960,21 +1020,12 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
   }
 
   focus = nextOpenSet(0);
-  renderAll();
-
-  const header = h('div', { class: 'active-header' },
-    h('p', { class: 'eyebrow' }, (session.muscleGroups ?? []).map(groupLabel).join(' · ')),
-    h('p', { class: 'meta' }, `${live ? 'Gestartet am' : 'Training vom'} ${formatDate(session.date)} · wird automatisch gespeichert`)
-  );
-  const addButton = h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: openAddExercise }, icon(icons.plus), 'Übung hinzufügen');
 
   const closeTraining = openView({
     title: live ? 'Training' : 'Training bearbeiten',
-    content: h('div', { class: 'active' }, header, list, addButton),
-    footer: h('div', { class: 'active-footer' },
-      live && timer.el,
-      h('button', { type: 'button', class: `btn ${live ? 'btn-secondary' : 'btn-primary'} btn-block`, onclick: openFinish }, live ? 'Training beenden' : 'Fertig')
-    ),
+    content: h('div', { class: 'tp' }, pager),
+    footer: h('div', { class: 'active-footer tp-footer' }, live && timer.el, dots),
+    action: { label: live ? 'Beenden' : 'Fertig', onClick: openFinish },
     onClose: () => {
       document.removeEventListener('visibilitychange', onVisible);
       wakeLock?.release?.();
@@ -982,5 +1033,10 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
       onChanged?.();
     },
   });
-  scrollToFocus();
+  // Kopfzeile: Titel mit „Übung x von y“ öffnet die Übersicht; Inhalt ohne Rand für die Seiten
+  const viewEl = pager.closest('.view');
+  viewEl.classList.add('view-training');
+  viewEl.querySelector('.view-title').replaceChildren(titleButton);
+  renderAll();
+  requestAnimationFrame(() => scrollToFocus());
 }
