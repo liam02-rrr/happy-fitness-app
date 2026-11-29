@@ -2576,3 +2576,76 @@ button.set-badge {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Station und Griff im Training */
+.equipment-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  min-width: 0;
+}
+
+.equipment-picker-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.equipment-pills {
+  display: flex;
+  gap: var(--space-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+
+.equipment-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.equipment-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  min-height: 40px;
+  padding: 0 var(--space-3) 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.equipment-pill.is-active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--text);
+}
+
+.equipment-pill-thumb {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  background: var(--photo-empty);
+  background-size: cover;
+  background-position: center;
+  font-size: var(--text-xs);
+  font-weight: 800;
+  color: var(--accent-soft);
+}
+
+.equipment-pill-add {
+  padding: 0 var(--space-3);
+  border-style: dashed;
+  color: var(--accent-soft);
+}
+
+.variant-card.is-archived {
+  opacity: 0.55;
+}

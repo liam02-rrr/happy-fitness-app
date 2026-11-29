@@ -1,14 +1,15 @@
 // IndexedDB-Wrapper mit Schema-Versionen, Migrationen und internen Sicherungen.
 // Alle Daten bleiben im Gerät.
+import { migrateV1toV2 } from './models/migrations.js';
 
 const DB_NAME = 'overload';
 const BACKUP_DB_NAME = 'overload-backups';
 const MAX_INTERNAL_BACKUPS = 5;
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 // Alle Tabellen der App (SPEC.md, Abschnitt 4)
-export const STORES = ['exercises', 'sessions', 'entries', 'sets', 'bodyweight', 'settings'];
+export const STORES = ['exercises', 'sessions', 'entries', 'sets', 'bodyweight', 'settings', 'equipment'];
 
 // Migrationen: Index = Zielversion. Jede Migration bekommt die Datenbank und die
 // Upgrade-Transaktion und darf bestehende Daten nie löschen, nur umbauen.
@@ -34,7 +35,29 @@ const migrations = [
 
     db.createObjectStore('settings', { keyPath: 'id' });
   },
+  // v2: Geräte-Sammlung (Stationen wie Kabeltürme, Griffe); bisherige Varianten werden Stationen
+  (db, tx) => {
+    db.createObjectStore('equipment', { keyPath: 'id' }).createIndex('kind', 'kind');
+    entriesIndex(tx);
+    const exercisesStore = tx.objectStore('exercises');
+    const entriesStore = tx.objectStore('entries');
+    exercisesStore.getAll().onsuccess = (event) => {
+      const exercises = event.target.result;
+      entriesStore.getAll().onsuccess = (inner) => {
+        const changes = migrateV1toV2({ exercises, entries: inner.target.result }, newId);
+        for (const item of changes.equipment) tx.objectStore('equipment').put(item);
+        for (const exercise of changes.exercises) exercisesStore.put(exercise);
+        for (const entry of changes.entries) entriesStore.put(entry);
+      };
+    };
+  },
 ];
+
+// Index für die Historie je Station
+function entriesIndex(tx) {
+  const store = tx.objectStore('entries');
+  if (!store.indexNames.contains('stationId')) store.createIndex('stationId', 'stationId');
+}
 
 let dbPromise = null;
 

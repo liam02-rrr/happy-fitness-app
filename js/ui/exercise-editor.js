@@ -2,20 +2,21 @@
 import { h, icon } from './dom.js';
 import { icons } from './icons.js';
 import { openView } from './view.js';
-import { openSheet, confirmSheet } from './sheet.js';
+import { confirmSheet } from './sheet.js';
 import { toast } from './toast.js';
 import { segmented, pills, toggleRow, ratingDots, field, formSection } from './controls.js';
 import { resizePhoto, photoUrl } from './photo.js';
 import { formatNumber, parseDecimal } from './format.js';
 import { MUSCLE_GROUPS, MUSCLES } from '../models/muscles.js';
 import {
-  CATEGORIES, EXERCISE_TYPES, SETUP_TIMES, DEFAULT_KG_STEPS, DEFAULT_VARIANT_NAME,
-  newExercise, saveExercise, setArchived, deleteExercise, hasHistory, listExercises, displayName, mergeIntoVariant,
+  CATEGORIES, EXERCISE_TYPES, SETUP_TIMES, DEFAULT_KG_STEPS,
+  newExercise, saveExercise, setArchived, deleteExercise, hasHistory, listExercises, displayName, mergeExercises,
 } from '../models/exercises.js';
 import { DEFAULT_SETTINGS } from '../models/settings.js';
 import { numberStepper } from './set-row.js';
 import { kgStepsField } from './steps-field.js';
-import { getAllByIndex, newId, saveInternalBackup } from '../db.js';
+import { saveInternalBackup } from '../db.js';
+import { listEquipment, stationFromExercise } from '../models/equipment.js';
 
 // Standard-Richtung je Typ: Band = schwächeres Band ist schwerer, Assistenz = weniger ist schwerer
 const DEFAULT_DIRECTION = { assisted: 'down', band: 'down', level: 'up' };
@@ -171,200 +172,45 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
   };
   renderRanges();
 
-  // Varianten: z. B. verschiedene Kabeltürme; jede mit eigener Historie
-  let useVariants = Boolean(draft.useVariants);
-  const variants = structuredClone(draft.variants ?? []);
-  const variantsBox = h('div', { class: 'stack-sm' });
-  const renderVariants = () => {
-    if (!useVariants) {
-      variantsBox.replaceChildren();
-      return;
-    }
-    variantsBox.replaceChildren(
-      h('p', { class: 'hint' }, `Standard: „${locationInput.value.trim() || DEFAULT_VARIANT_NAME}“ (Ort der Übung). Im Training wählst du die Variante über Pillen.`),
-      ...variants.map((variant) => {
-        const url = photoUrl(variant.photo);
-        return h('button', { type: 'button', class: 'variant-card', onclick: () => openVariantEditor(variant) },
-          h('span', { class: 'variant-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : (variant.name || '?').charAt(0).toUpperCase()),
-          h('span', { class: 'variant-text' },
-            h('span', { class: 'variant-name' }, variant.name || 'Ohne Namen'),
-            h('span', { class: 'variant-summary' }, [recordingSummary(variant), variant.setupNotes].filter(Boolean).join(' · '))),
-          h('span', { class: 'variant-recording-action' }, 'Bearbeiten ›'));
-      }),
-      h('button', {
-        type: 'button', class: 'btn btn-ghost btn-block',
-        onclick: () => openVariantEditor({ id: newId(), name: '' }, { isNew: true }),
-      }, icon(icons.plus), 'Variante hinzufügen')
-    );
+  // Station und Griff aus der Geräte-Sammlung (z. B. Kabeltürme, Seil). Leere Auswahl = alle.
+  const equip = {
+    useStations: Boolean(draft.useStations),
+    useGrips: Boolean(draft.useGrips),
+    stationIds: new Set(draft.stationIds ?? []),
+    gripIds: new Set(draft.gripIds ?? []),
   };
-  renderVariants();
-
-  // Kurzbeschreibung der Erfassung einer Variante, z. B. „Assistiert · Stufen 1–12“
-  function recordingSummary(variant) {
-    if (!variant.type) return variant.step ? `Wie Übung, Schritt ${formatNumber(variant.step)} kg` : 'Erfassung wie Übung';
-    const typeLabel = EXERCISE_TYPES.find((t) => t.id === variant.type)?.label ?? variant.type;
-    const steps = variant.steps;
-    if (!steps) return typeLabel;
-    if (Array.isArray(steps.levels)) {
-      return steps.levels.length ? `${typeLabel} · Stufen ${steps.levels[0]}–${steps.levels.at(-1)}` : `${typeLabel} · Stufen fehlen`;
-    }
-    if (Array.isArray(steps.weights)) return `${typeLabel} · ${steps.weights.length} Gewichte ${formatNumber(steps.weights[0])}–${formatNumber(steps.weights.at(-1))} kg`;
-    return `${typeLabel} · ${formatNumber(steps.min)}–${formatNumber(steps.max)} kg, Schritt ${formatNumber(steps.step)}`;
-  }
-
-  // Variante bearbeiten: eigenes Foto, Name, Einstellungen am Gerät, Erfassung und Wiederholungsbereiche.
-  // Ohne eigene Erfassung bzw. eigene Bereiche gelten die der Übung.
-  function openVariantEditor(variant, { isNew = false } = {}) {
-    const base = variant.type ? variant : { type: draft.type, steps: draft.steps };
-    const state = {
-      name: variant.name ?? '',
-      photo: variant.photo ?? null,
-      setupNotes: variant.setupNotes ?? '',
-      ownRecording: Boolean(variant.type),
-      type: base.type,
-      mode: Array.isArray(base.steps?.levels) ? 'levels' : 'kg',
-      levelText: (base.steps?.levels ?? []).join(', '),
-      direction: base.steps?.harderDirection ?? DEFAULT_DIRECTION[base.type] ?? 'up',
-      ownRanges: Boolean(variant.repRanges),
-      ranges: structuredClone(variant.repRanges ?? draft.repRanges ?? { volume: DEFAULT_SETTINGS.volumeRange, intense: DEFAULT_SETTINGS.intenseRange }),
+  const equipmentBox = h('div', { class: 'stack-sm' });
+  let equipmentList = [];
+  const renderEquipment = () => {
+    const part = (kind, enabledKey, idsKey, label, hint) => {
+      const items = equipmentList.filter((item) => item.kind === kind && !item.archived).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      const ids = equip[idsKey];
+      return [
+        toggleRow(label, equip[enabledKey], (value) => { equip[enabledKey] = value; renderEquipment(); }, hint),
+        equip[enabledKey] && (items.length
+          ? h('div', { class: 'stack-sm equipment-choice' },
+            h('p', { class: 'hint' }, ids.size ? 'Nur die markierten kommen infrage.' : 'Alle kommen infrage. Tippe an, um einzuschränken.'),
+            h('div', { class: 'pills' }, items.map((item) => h('button', {
+              type: 'button',
+              class: `pill${ids.has(item.id) ? ' is-active' : ''}`,
+              onclick: () => {
+                ids.has(item.id) ? ids.delete(item.id) : ids.add(item.id);
+                renderEquipment();
+              },
+            }, item.name))))
+          : h('p', { class: 'hint' }, `Noch keine ${kind === 'station' ? 'Stationen' : 'Griffe'} in der Sammlung. Lege sie unter Übungen → Geräte an oder direkt im Training mit „+ Neu“.`)),
+      ];
     };
-    let field2 = kgStepsField(base.steps?.step != null || base.steps?.weights ? base.steps : null, DEFAULT_KG_STEPS[base.type] ?? DEFAULT_KG_STEPS.weight);
-
-    // Foto
-    const preview = h('div', { class: 'photo-picker-preview' });
-    const input = h('input', { type: 'file', accept: 'image/*', hidden: true });
-    const removeBtn = h('button', { type: 'button', class: 'photo-remove', 'aria-label': 'Foto entfernen' }, icon(icons.close));
-    const renderPhoto = () => {
-      preview.style.backgroundImage = state.photo ? `url("${photoUrl(state.photo)}")` : '';
-      preview.classList.toggle('has-photo', Boolean(state.photo));
-      removeBtn.hidden = !state.photo;
-    };
-    input.addEventListener('change', async () => {
-      const file = input.files[0];
-      input.value = '';
-      if (!file) return;
-      try {
-        state.photo = await resizePhoto(file);
-        renderPhoto();
-      } catch (error) {
-        toast(error.message, { variant: 'danger' });
-      }
-    });
-    removeBtn.addEventListener('click', (event) => {
-      event.stopPropagation();
-      state.photo = null;
-      renderPhoto();
-    });
-    renderPhoto();
-
-    // Erfassung
-    const recordingBox = h('div', { class: 'stack-sm' });
-    const levelMode = () => state.type === 'band' || state.type === 'level' || (state.type === 'assisted' && state.mode === 'levels');
-    const renderRecording = () => {
-      if (!state.ownRecording) {
-        recordingBox.replaceChildren(h('p', { class: 'hint' }, `Wie Übung: ${recordingSummary({ type: draft.type, steps: draft.steps })}`));
-        return;
-      }
-      const parts = [pills(EXERCISE_TYPES, state.type, (type) => {
-        state.type = type;
-        if (DEFAULT_DIRECTION[type]) state.direction = DEFAULT_DIRECTION[type];
-        field2 = kgStepsField(null, DEFAULT_KG_STEPS[type] ?? DEFAULT_KG_STEPS.weight);
-        renderRecording();
-      })];
-      if (state.type === 'assisted') {
-        parts.push(segmented([{ id: 'kg', label: 'In kg' }, { id: 'levels', label: 'In Stufen' }], state.mode, (mode) => { state.mode = mode; renderRecording(); }));
-      }
-      if (state.type === 'time') {
-        parts.push(h('p', { class: 'hint' }, 'Erfasst werden Sekunden.'));
-      } else if (levelMode()) {
-        parts.push(
-          field(state.type === 'band' ? 'Bänder' : 'Stufen', h('input', {
-            class: 'field', type: 'text', value: state.levelText, placeholder: 'z. B. 1-12',
-            oninput: (event) => { state.levelText = event.target.value; },
-          })),
-          field('Schwerer ist', segmented([{ id: 'up', label: 'Höhere Stufe' }, { id: 'down', label: 'Niedrigere Stufe' }], state.direction, (value) => { state.direction = value; }))
-        );
-      } else {
-        parts.push(field2.el);
-      }
-      recordingBox.replaceChildren(...parts);
-    };
-    renderRecording();
-
-    // Wiederholungsbereiche
-    const rangesBox = h('div', { class: 'stack-sm' });
-    const renderRangesBox = () => {
-      rangesBox.replaceChildren(...(state.ownRanges ? [['Volumensatz von', 'volume', 'min'], ['Volumensatz bis', 'volume', 'max'], ['Intensivsätze von', 'intense', 'min'], ['Intensivsätze bis', 'intense', 'max']]
-        .map(([label, part, key]) => h('div', { class: 'threshold-row' },
-          h('span', { class: 'threshold-label' }, label),
-          numberStepper({ value: state.ranges[part][key], step: 1, min: 1, max: 60, unit: 'Wdh.', label, decimals: false, onChange: (value) => { state.ranges[part][key] = value; } }))) : []));
-    };
-    renderRangesBox();
-
-    const nameField = h('input', { class: 'field', type: 'text', value: state.name, placeholder: 'z. B. Kabelturm hinten links', autocapitalize: 'sentences', oninput: (event) => { state.name = event.target.value; } });
-
-    const apply = () => {
-      const name = state.name.trim();
-      if (!name) {
-        toast('Bitte einen Namen für die Variante eingeben.', { variant: 'danger' });
-        return;
-      }
-      let steps;
-      if (state.ownRecording) {
-        if (levelMode()) {
-          const levels = parseLevels(state.levelText);
-          if (levels.length < 2) {
-            toast('Bitte mindestens zwei Stufen eingeben.', { variant: 'danger' });
-            return;
-          }
-          steps = { levels, harderDirection: state.direction };
-        } else if (state.type !== 'time') {
-          steps = field2.read();
-          if (!steps) return;
-        } else {
-          steps = null;
-        }
-      }
-      if (state.ownRanges && ['volume', 'intense'].some((part) => state.ranges[part].min == null || state.ranges[part].max == null || state.ranges[part].min > state.ranges[part].max)) {
-        toast('Wiederholungsbereiche prüfen: „von“ darf nicht größer als „bis“ sein.', { variant: 'danger' });
-        return;
-      }
-      variant.name = name;
-      variant.photo = state.photo ?? undefined;
-      variant.setupNotes = state.setupNotes.trim();
-      delete variant.step;
-      if (state.ownRecording) Object.assign(variant, { type: state.type, steps });
-      else { delete variant.type; delete variant.steps; }
-      if (state.ownRanges) variant.repRanges = structuredClone(state.ranges);
-      else delete variant.repRanges;
-      if (isNew) variants.push(variant);
-      renderVariants();
-      closeVariant();
-    };
-
-    const closeVariant = openView({
-      title: isNew ? 'Neue Variante' : 'Variante bearbeiten',
-      content: h('div', { class: 'form' },
-        h('div', { class: 'photo-picker', role: 'button', tabindex: '0', onclick: () => input.click() },
-          preview, h('span', { class: 'photo-picker-label' }, icon(icons.camera), 'Foto der Variante'), removeBtn, input),
-        formSection(null,
-          field('Name', nameField, `Variante von ${nameInput.value.trim() || 'dieser Übung'}`),
-          field('Einstellungen am Gerät', h('textarea', { class: 'field field-area', rows: 2, placeholder: 'z. B. Sitz 4, Griff weit', value: state.setupNotes, oninput: (event) => { state.setupNotes = event.target.value; } }))
-        ),
-        formSection('Erfassung',
-          toggleRow('Eigene Erfassung', state.ownRecording, (value) => { state.ownRecording = value; renderRecording(); }, 'Typ und Gewichte bzw. Stufen nur für diese Variante'),
-          recordingBox
-        ),
-        formSection('Wiederholungen',
-          toggleRow('Eigene Wiederholungsbereiche', state.ownRanges, (value) => { state.ownRanges = value; renderRangesBox(); }),
-          rangesBox
-        ),
-        !isNew && h('p', { class: 'hint' }, 'Änderungen werden mit „Speichern“ der Übung übernommen.')
-      ),
-      footer: h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: apply }, 'Übernehmen'),
-    });
-    if (isNew) setTimeout(() => nameField.focus(), 300);
-  }
+    equipmentBox.replaceChildren(...[
+      ...part('station', 'useStations', 'stationIds', 'Station im Training wählen', 'Z. B. welcher Kabelturm. Gewichte und Historie gelten je Station.'),
+      ...part('grip', 'useGrips', 'gripIds', 'Griff im Training wählen', 'Wird mitgespeichert und bei „Letztes Mal“ angezeigt.'),
+    ].filter(Boolean));
+  };
+  listEquipment().then((list) => {
+    equipmentList = list;
+    renderEquipment();
+  });
+  renderEquipment();
 
   // Speichern mit Prüfung
   const save = async () => {
@@ -397,15 +243,14 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
         return;
       }
     }
-    const cleanVariants = variants
-      .map((variant) => ({ ...variant, name: variant.name.trim() }))
-      .filter((variant) => variant.name);
 
     const exercise = {
       ...draft,
       repRanges: customRanges ? ranges : undefined,
-      useVariants,
-      variants: cleanVariants,
+      useStations: equip.useStations,
+      stationIds: [...equip.stationIds],
+      useGrips: equip.useGrips,
+      gripIds: [...equip.gripIds],
       name,
       location: locationInput.value.trim(),
       photo: photoChanged ? photo : draft.photo,
@@ -437,7 +282,7 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
       type: 'button',
       class: 'btn btn-secondary btn-block',
       onclick: () => openMergePicker(),
-    }, icon(icons.link), 'Als Variante zu anderer Übung'));
+    }, icon(icons.link), 'Mit anderer Übung zusammenführen'));
 
     hasHistory(existing.id).then((history) => {
       if (history) {
@@ -469,15 +314,15 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
         type: 'button', class: 'add-row',
         onclick: async () => {
           const ok = await confirmSheet({
-            title: 'Als Variante zusammenführen?',
-            text: `„${displayName(existing)}“ wird eine Variante von „${target.name}“. Die ganze Historie wandert mit, ${existing.type !== target.type || Array.isArray(existing.steps?.levels) !== Array.isArray(target.steps?.levels) ? 'die Variante behält ihren Typ und ihre Stufen, ' : ''}„${existing.name}“ verschwindet aus der Übungsliste.`,
+            title: 'Übungen zusammenführen?',
+            text: `Die ganze Historie von „${displayName(existing)}“ wandert zu „${target.name}“. ${existing.useStations ? 'Die Stationen bleiben erhalten.' : `„${existing.location || existing.name}“ wird eine Station mit den bisherigen Gewichten.`} „${existing.name}“ verschwindet aus der Übungsliste.`,
             confirmLabel: 'Zusammenführen',
             variant: 'primary',
           });
           if (!ok) return;
           await saveInternalBackup('Vor Zusammenführen von Übungen');
-          await mergeIntoVariant(existing, target);
-          toast(`Jetzt Variante von ${target.name}`, { variant: 'success' });
+          await mergeExercises(existing, target, { stationFor: stationFromExercise });
+          toast(`Zusammengeführt mit ${target.name}`, { variant: 'success' });
           closePicker();
           close();
           onSaved?.();
@@ -485,8 +330,8 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
       }, h('span', { class: 'list-label' }, displayName(target)), h('span', { class: 'meta' }, 'wählen ›')))
       : [h('p', { class: 'hint' }, 'Keine andere Übung vorhanden.')]);
     const closePicker = openView({
-      title: 'Variante von …',
-      content: h('div', { class: 'form' }, h('p', { class: 'hint' }, `Wähle die Übung, zu der „${existing.name}“ als Variante gehören soll.`), listEl),
+      title: 'Zusammenführen mit …',
+      content: h('div', { class: 'form' }, h('p', { class: 'hint' }, `Wähle die Übung, in die „${existing.name}“ mit ihrer Historie übergehen soll.`), listEl),
     });
   }
 
@@ -519,9 +364,8 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
       field('Einstellungen am Gerät', setupNotesInput),
       toggleRow('Rücken-Plus', draft.backPlus, (value) => { draft.backPlus = value; }, 'Als Zusatzübung für den Rücken vorschlagen')
     ),
-    formSection('Varianten',
-      toggleRow('Variante im Training wählen', useVariants, (value) => { useVariants = value; renderVariants(); }, 'Für verschiedene Geräte oder Griffe, ohne die Übungsliste zu füllen'),
-      variantsBox
+    formSection('Station & Griff',
+      equipmentBox
     ),
     formSection('Wiederholungen',
       toggleRow('Eigene Wiederholungsbereiche', customRanges, (value) => { customRanges = value; renderRanges(); }, `Statt Standard ${DEFAULT_SETTINGS.volumeRange.min}–${DEFAULT_SETTINGS.volumeRange.max} / ${DEFAULT_SETTINGS.intenseRange.min}–${DEFAULT_SETTINGS.intenseRange.max}, z. B. für Liegestütz`),

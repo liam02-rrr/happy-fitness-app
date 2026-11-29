@@ -11,7 +11,8 @@ import { openTrainingFlow } from './training-flow.js';
 import { openActiveTraining } from './active-training.js';
 import { setSummary, typeBadge } from './set-row.js';
 import { groupLabel } from '../models/muscles.js';
-import { listExercises, variantLabel, withVariant } from '../models/exercises.js';
+import { listExercises } from '../models/exercises.js';
+import { listEquipment, withStation } from '../models/equipment.js';
 import { listSessions, getEntries, deleteSession, FEELINGS, ILLNESS, TIME_MODES } from '../models/sessions.js';
 import { getSets, dropDepth } from '../models/sets.js';
 import { getAll } from '../db.js';
@@ -98,8 +99,9 @@ export function renderHistory(section) {
       openActiveTraining(session, { onChanged: refresh });
       return;
     }
-    const [exercises, entries] = await Promise.all([listExercises(), getEntries(session.id)]);
+    const [exercises, entries, equipment] = await Promise.all([listExercises(), getEntries(session.id), listEquipment()]);
     const exerciseById = new Map(exercises.map((exercise) => [exercise.id, exercise]));
+    const equipmentById = new Map(equipment.map((item) => [item.id, item]));
     const setsByEntry = new Map(await Promise.all(entries.map(async (entry) => [entry.id, await getSets(entry.id)])));
 
     // Einheiten wie im Training: einzelne Übung, Superset, Komplex
@@ -125,9 +127,12 @@ export function renderHistory(section) {
 
     const exerciseBlock = (entry) => {
       const base = exerciseById.get(entry.exerciseId);
-      const exercise = base ? withVariant(base, entry.variantId ?? null) : { name: 'Gelöschte Übung', type: 'weight' };
+      const station = equipmentById.get(entry.stationId);
+      const grip = equipmentById.get(entry.gripId);
+      const exercise = base ? withStation(base, station) : { name: 'Gelöschte Übung', type: 'weight' };
+      const where = [station?.name ?? (base?.useStations ? null : base?.location), grip?.name].filter(Boolean).join(' · ');
       return h('div', { class: 'detail-exercise' },
-        h('p', { class: 'ex-name' }, exercise.name, base && variantLabel(base, entry.variantId) && h('span', { class: 'ex-meta' }, ` · ${variantLabel(base, entry.variantId)}`)),
+        h('p', { class: 'ex-name' }, exercise.name, where && h('span', { class: 'ex-meta' }, ` · ${where}`)),
         setLines(entry, exercise),
         entry.note && h('p', { class: 'ex-last-note' }, entry.note)
       );
