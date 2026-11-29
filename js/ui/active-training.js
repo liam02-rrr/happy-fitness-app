@@ -14,24 +14,28 @@ import { formatDate, todayISO, plural } from './format.js';
 import { createRestTimer, unlockAudio } from './rest-timer.js';
 import { loadStepper, repsStepper, setSummary, typeBadge, rirPicker, checkButton, usesLevelSteps } from './set-row.js';
 import { MUSCLE_GROUPS, groupLabel } from '../models/muscles.js';
-import { listExercises, displayName, displayNameWithVariant, variantsOf, withVariant, addVariant } from '../models/exercises.js';
+import { listExercises, displayName, saveExercise } from '../models/exercises.js';
+import { listEquipment, optionsFor, withStation, displayNameWith, lastChoice, newEquipment, saveEquipment } from '../models/equipment.js';
 import { openExerciseEditor } from './exercise-editor.js';
 import { suggestionFor, suggestionKey, isFirstOfGroup } from '../models/suggestions.js';
 import { getSettings } from '../models/settings.js';
 import { getEntries, saveSession, deleteSession, addEntry, FEELINGS, ILLNESS } from '../models/sessions.js';
-import { getSets, saveSet, deleteSet, lastExecution, lastVariant, initialSets, orderSets, dropDepth, matchingLastSet, setsFromSuggestion } from '../models/sets.js';
+import { getSets, saveSet, deleteSet, lastExecution, initialSets, orderSets, dropDepth, matchingLastSet, setsFromSuggestion } from '../models/sets.js';
 import { put, remove, newId } from '../db.js';
 import { compareToLast } from '../algorithm/compare.js';
 import { shiftLoad } from '../algorithm/loads.js';
 
 const NOTE_SAVE_DELAY = 400;
-const DEFAULT_KEY = '__standard';
 
 export async function openActiveTraining(session, { onChanged, mode = 'live' } = {}) {
   const live = mode === 'live';
   const [loadedExercises, settings, loadedEntries] = await Promise.all([listExercises(), getSettings(), getEntries(session.id)]);
   let exercises = loadedExercises;
   let exerciseById = new Map(exercises.map((exercise) => [exercise.id, exercise]));
+  let equipment = await listEquipment();
+  let equipmentById = new Map(equipment.map((item) => [item.id, item]));
+  const stationOf = (entry) => (entry.stationId ? equipmentById.get(entry.stationId) ?? null : null);
+  const gripOf = (entry) => (entry.gripId ? equipmentById.get(entry.gripId) ?? null : null);
   const entryList = [...loadedEntries];
   const setsByEntry = new Map();
   const lastByEntry = new Map();
@@ -51,24 +55,33 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     for (const unit of units) if (unit.entries.length === 1) unit.kind = 'single';
   }
 
-  // Effektive Übung eines Eintrags (mit Werten der gewählten Variante)
+  // Effektive Übung eines Eintrags (mit Gewichten und Einstellungen der gewählten Station)
   const exerciseOf = (entry) => {
     const exercise = exerciseById.get(entry.exerciseId);
-    return exercise ? withVariant(exercise, entry.variantId ?? null) : { name: 'Gelöschte Übung', type: 'weight', steps: null };
+    return exercise ? withStation(exercise, stationOf(entry)) : { name: 'Gelöschte Übung', type: 'weight', steps: null };
   };
 
   // Sätze laden; beim ersten Öffnen mit dem Vorschlag (oder den Werten vom letzten Mal) vorausfüllen.
-  // Hat sich seitdem etwas geändert (Schwellenwerte, Variante, Reihenfolge) und ist noch kein Satz
+  // Hat sich seitdem etwas geändert (Schwellenwerte, Station, Reihenfolge) und ist noch kein Satz
   // abgehakt, wird der Vorschlag neu berechnet.
   async function prepareUnit(unit) {
     for (const entry of unit.entries) {
       const exercise = exerciseById.get(entry.exerciseId);
-      if (exercise?.useVariants && !entry.variantChosen) {
-        entry.variantId = await lastVariant(exercise.id);
-        entry.variantChosen = true;
+      // Station und Griff: zuletzt genutzte vorauswählen
+      if (exercise && (exercise.useStations || exercise.useGrips) && !entry.equipmentChosen) {
+        const choice = await lastChoice(exercise.id);
+        // Station: bei nur einer Möglichkeit diese. Griff: nur den zuletzt genutzten (ohne Griff ist auch möglich)
+        const pick = (kind, lastId) => {
+          const options = optionsFor(exercise, equipment, kind);
+          if (options.some((item) => item.id === lastId)) return lastId;
+          return kind === 'station' && options.length === 1 ? options[0].id : null;
+        };
+        entry.stationId = exercise.useStations ? pick('station', choice.stationId) : null;
+        entry.gripId = exercise.useGrips ? pick('grip', choice.gripId) : null;
+        entry.equipmentChosen = true;
         await put('entries', entry);
       }
-      lastByEntry.set(entry.id, await lastExecution(entry.exerciseId, entry.groupPosition, session, entry.variantId ?? null));
+      lastByEntry.set(entry.id, await lastExecution(entry.exerciseId, entry.groupPosition, session, entry.stationId ?? null, entry.gripId ?? null));
       setsByEntry.set(entry.id, await getSets(entry.id));
     }
 
@@ -95,13 +108,14 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     const exercise = exerciseById.get(entry.exerciseId);
     if (!exercise) return false;
     const isFirstInGroup = isFirstOfGroup(entry, entryList, exerciseById);
-    const key = suggestionKey({ settings, exercise, entry, session, isFirstInGroup });
+    const station = stationOf(entry);
+    const key = suggestionKey({ settings, exercise, entry, session, isFirstInGroup, station });
     const sets = setsOf(entry);
     const regenerate = sets.length === 0 || (!sets.some((set) => set.done) && entry.planKey !== key);
     if (!regenerate) return false;
 
     for (const set of sets) await deleteSet(set, []);
-    const suggestion = await suggestionFor({ exercise, entry, session, settings, isFirstInGroup });
+    const suggestion = await suggestionFor({ exercise, entry, session, settings, isFirstInGroup, station });
     const created = suggestion
       ? setsFromSuggestion(entry, suggestion)
       : initialSets(entry, lastByEntry.get(entry.id), settings);
@@ -267,6 +281,7 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     return h('p', { class: 'last-line' },
       h('strong', {}, `Letztes Mal · ${formatDate(last.session.date)}`),
       !last.sameContext && h('span', { class: 'last-context' }, ' · anderer Kontext'),
+      last.otherGrip && h('span', { class: 'last-context' }, last.entry.gripId ? ` · mit ${equipmentById.get(last.entry.gripId)?.name ?? 'anderem Griff'}` : ' · ohne Griff'),
       h('br'),
       groups.join(' · ')
     );
@@ -284,8 +299,9 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
           h('p', { class: 'ex-name' }, exercise.name),
           base && h('button', { type: 'button', class: 'ex-menu', 'aria-label': `Optionen für ${exercise.name}`, onclick: () => openEntryMenu(entry) }, icon(icons.more))
         ),
-        h('p', { class: 'ex-meta' }, [base?.useVariants ? null : exercise.location, groupLabel(exercise.muscleGroup), exercise.unilateral ? 'einseitig' : null].filter(Boolean).join(' · ')),
-        showVariants && base?.useVariants && variantPicker(entry, base),
+        h('p', { class: 'ex-meta' }, [base?.useStations ? null : exercise.location, groupLabel(exercise.muscleGroup), exercise.unilateral ? 'einseitig' : null].filter(Boolean).join(' · ')),
+        showVariants && base?.useStations && equipmentPicker(entry, base, 'station'),
+        showVariants && base?.useGrips && equipmentPicker(entry, base, 'grip'),
         exercise.setupNotes && h('p', { class: 'ex-setup' }, icon(icons.settings), exercise.setupNotes),
         suggestion && h('p', { class: 'ex-suggestion' },
           h('span', { class: 'ex-suggestion-label' }, 'Vorschlag'),
@@ -297,12 +313,26 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     );
   }
 
-  // Varianten als Pillen; die zuletzt genutzte ist vorausgewählt, „+ Neu“ legt direkt eine an
-  function variantPicker(entry, exercise) {
-    const options = variantsOf(exercise).map((variant) => ({ id: variant.id ?? DEFAULT_KEY, label: variant.name }));
-    return h('div', { class: 'variant-picker' },
-      pills(options, entry.variantId ?? DEFAULT_KEY, (id) => chooseVariant(entry, id === DEFAULT_KEY ? null : id), { scroll: true }),
-      h('button', { type: 'button', class: 'pill pill-add', onclick: () => newVariant(entry, exercise) }, '+ Neu')
+  // Station bzw. Griff als Foto-Pillen; die zuletzt genutzte ist vorausgewählt, „+ Neu“ legt direkt eine an
+  function equipmentPicker(entry, exercise, kind) {
+    const options = optionsFor(exercise, equipment, kind);
+    const current = kind === 'station' ? entry.stationId : entry.gripId;
+    return h('div', { class: 'equipment-picker' },
+      h('span', { class: 'equipment-picker-label' }, kind === 'station' ? 'Station' : 'Griff'),
+      h('div', { class: 'equipment-pills' },
+        options.map((item) => {
+          const url = photoUrl(item.photo);
+          return h('button', {
+            type: 'button',
+            class: `equipment-pill${item.id === current ? ' is-active' : ''}`,
+            'aria-pressed': String(item.id === current),
+            onclick: () => (kind === 'station' ? chooseStation(entry, item.id) : chooseGrip(entry, item.id === current ? null : item.id)),
+          },
+            h('span', { class: 'equipment-pill-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : item.name.charAt(0).toUpperCase()),
+            item.name);
+        }),
+        h('button', { type: 'button', class: 'equipment-pill equipment-pill-add', onclick: () => newEquipmentQuick(entry, exercise, kind) }, '+ Neu')
+      )
     );
   }
 
@@ -694,7 +724,7 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
 
   const nameOf = (entry) => {
     const exercise = exerciseById.get(entry.exerciseId);
-    return exercise ? displayNameWithVariant(exercise, entry.variantId ?? null) : 'Gelöschte Übung';
+    return exercise ? displayNameWith(exercise, stationOf(entry), gripOf(entry)) : 'Gelöschte Übung';
   };
 
   // Liste aller Übungen mit Suche; wählt eine aus
@@ -775,7 +805,7 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
       title: 'Übung ersetzen',
       exclude: new Set([entry.exerciseId]),
       onPick: async (exercise) => {
-        const fresh = { variantId: null, variantChosen: false, suggestion: undefined, planKey: undefined };
+        const fresh = { stationId: null, gripId: null, equipmentChosen: false, suggestion: undefined, planKey: undefined };
         if (!anyDone) {
           for (const set of setsOf(entry)) await deleteSet(set, []);
           Object.assign(entry, { exerciseId: exercise.id, note: '', ...fresh });
@@ -839,23 +869,25 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
       onSaved: async () => {
         exercises = await listExercises();
         exerciseById = new Map(exercises.map((e) => [e.id, e]));
+        equipment = await listEquipment();
+        equipmentById = new Map(equipment.map((e) => [e.id, e]));
         await prepareAll();
         renderAll();
       },
     });
   }
 
-  // Variante wechseln: nur solange noch kein Satz abgehakt ist (eigene Historie je Variante)
-  async function chooseVariant(entry, variantId) {
-    if ((entry.variantId ?? null) === variantId) return;
+  // Station wechseln: nur solange noch kein Satz abgehakt ist (eigene Historie je Station)
+  async function chooseStation(entry, stationId) {
+    if ((entry.stationId ?? null) === stationId) return;
     if (setsOf(entry).some((set) => set.done)) {
-      toast('Die Variante lässt sich nur vor dem ersten abgehakten Satz wechseln.', { variant: 'danger', duration: 3500 });
+      toast('Die Station lässt sich nur vor dem ersten abgehakten Satz wechseln.', { variant: 'danger', duration: 3500 });
       rerender(unitIndexOf(entry));
       return;
     }
     for (const set of setsOf(entry)) await deleteSet(set, []);
     setsByEntry.set(entry.id, []);
-    Object.assign(entry, { variantId, variantChosen: true, planKey: undefined });
+    Object.assign(entry, { stationId, equipmentChosen: true, planKey: undefined });
     await put('entries', entry);
     const index = unitIndexOf(entry);
     await prepareUnit(units[index]);
@@ -863,11 +895,22 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     rerender(index);
   }
 
-  function newVariant(entry, exercise) {
-    const input = h('input', { class: 'field', type: 'text', placeholder: 'z. B. Kabelturm hinten links', autocapitalize: 'sentences' });
+  // Griff wechseln geht jederzeit; „Letztes Mal“ zeigt dann bevorzugt diesen Griff
+  async function chooseGrip(entry, gripId) {
+    Object.assign(entry, { gripId, equipmentChosen: true });
+    await put('entries', entry);
+    lastByEntry.set(entry.id, await lastExecution(entry.exerciseId, entry.groupPosition, session, entry.stationId ?? null, gripId));
+    rerender(unitIndexOf(entry));
+  }
+
+  // Station oder Griff direkt im Training anlegen (Name genügt, Foto und Gewichte später in der Sammlung)
+  function newEquipmentQuick(entry, exercise, kind) {
+    const input = h('input', { class: 'field', type: 'text', placeholder: kind === 'station' ? 'z. B. Kabelturm hinten links' : 'z. B. Seil', autocapitalize: 'sentences' });
     openSheet({
-      title: 'Neue Variante',
-      text: `Für ${exercise.name}. Die Variante bekommt ihre eigene Historie.`,
+      title: kind === 'station' ? 'Neue Station' : 'Neuer Griff',
+      text: kind === 'station'
+        ? 'Kommt in deine Geräte-Sammlung. Gewichtsliste und Foto ergänzt du dort.'
+        : 'Kommt in deine Geräte-Sammlung.',
       content: input,
       actions: [{
         label: 'Anlegen',
@@ -878,10 +921,21 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
             toast('Bitte einen Namen eingeben.', { variant: 'danger' });
             return false;
           }
-          const { exercise: updated, variant } = await addVariant(exerciseById.get(exercise.id), name);
-          exerciseById.set(updated.id, updated);
-          exercises = exercises.map((e) => (e.id === updated.id ? updated : e));
-          await chooseVariant(entry, variant.id);
+          const base = exerciseById.get(exercise.id);
+          const item = newEquipment(kind, kind === 'station' ? { name, type: base.type, steps: base.steps ?? null } : { name });
+          await saveEquipment(item);
+          equipment = await listEquipment();
+          equipmentById = new Map(equipment.map((e) => [e.id, e]));
+          // Eingeschränkte Auswahl der Übung um das neue Gerät erweitern
+          const listKey = kind === 'station' ? 'stationIds' : 'gripIds';
+          if (base[listKey]?.length) {
+            const updated = { ...base, [listKey]: [...base[listKey], item.id] };
+            await saveExercise(updated);
+            exerciseById.set(updated.id, updated);
+            exercises = exercises.map((e) => (e.id === updated.id ? updated : e));
+          }
+          if (kind === 'station') await chooseStation(entry, item.id);
+          else await chooseGrip(entry, item.id);
           return true;
         },
       }],

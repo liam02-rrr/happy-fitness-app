@@ -1,6 +1,7 @@
 // Backup als JSON-Datei exportieren und wieder einlesen (SPEC.md, Abschnitt 6.6 und 10).
 // Fotos (Blobs) werden als Base64 in die Datei geschrieben.
-import { SCHEMA_VERSION, STORES, dumpAll, writeAll, saveInternalBackup } from './db.js';
+import { SCHEMA_VERSION, STORES, dumpAll, writeAll, saveInternalBackup, newId } from './db.js';
+import { migrateData } from './models/migrations.js';
 import { getSettings, updateSettings } from './models/settings.js';
 import { todayISO } from './ui/format.js';
 
@@ -96,7 +97,8 @@ export async function readBackupFile(file) {
 export async function importBackup(payload, mode) {
   const { lastBackupAt } = await getSettings();
   await saveInternalBackup(mode === 'replace' ? 'Vor Backup-Import (ersetzen)' : 'Vor Backup-Import (zusammenführen)');
-  const data = await decodeBlobs(payload.data);
+  // Backups aus älteren App-Versionen auf den aktuellen Datenaufbau bringen
+  const data = migrateData(await decodeBlobs(payload.data), payload.schemaVersion ?? 1, newId);
   // Beim Zusammenführen die eigenen Einstellungen behalten
   if (mode === 'merge') delete data.settings;
   await writeAll(data, { replace: mode === 'replace' });

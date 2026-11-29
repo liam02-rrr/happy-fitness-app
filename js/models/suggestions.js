@@ -2,7 +2,7 @@
 // Datenbank und ruft den reinen Algorithmus auf (SPEC 7.1–7.6).
 import { suggestExercise } from '../algorithm/progression.js';
 import { executionHistory } from './sets.js';
-import { withVariant } from './exercises.js';
+import { withStation } from './equipment.js';
 import { getAll } from '../db.js';
 import { SETTINGS_SCHEMA, readSetting } from './settings.js';
 
@@ -15,13 +15,14 @@ export async function bodyweightOn(date) {
 }
 
 // Ändert sich etwas davon, wird ein noch nicht begonnener Vorschlag neu berechnet
-export function suggestionKey({ settings, exercise, entry, session, isFirstInGroup }) {
+export function suggestionKey({ settings, exercise, entry, session, isFirstInGroup, station = null }) {
+  const effective = withStation(exercise, station);
   return JSON.stringify({
     thresholds: THRESHOLD_KEYS.map((key) => readSetting(settings, key)),
-    steps: withVariant(exercise, entry.variantId ?? null).steps,
-    repRanges: withVariant(exercise, entry.variantId ?? null).repRanges ?? null,
-    type: withVariant(exercise, entry.variantId ?? null).type,
-    variant: entry.variantId ?? null,
+    steps: effective.steps,
+    repRanges: effective.repRanges ?? null,
+    type: effective.type,
+    station: entry.stationId ?? null,
     groupPosition: entry.groupPosition ?? 1,
     feeling: session.feeling,
     illness: session.illness,
@@ -36,12 +37,11 @@ export function isFirstOfGroup(entry, entries, exerciseById) {
   return first?.id === entry.id;
 }
 
-export async function suggestionFor({ exercise, entry, session, settings, isFirstInGroup }) {
-  const variantId = entry.variantId ?? null;
-  const executions = await executionHistory(exercise.id, entry.groupPosition, session, variantId);
+export async function suggestionFor({ exercise, entry, session, settings, isFirstInGroup, station = null }) {
+  const executions = await executionHistory(exercise.id, entry.groupPosition, session, entry.stationId ?? null);
   if (!executions.length) return null;
   const result = suggestExercise({
-    exercise: withVariant(exercise, variantId),
+    exercise: withStation(exercise, station),
     history: executions.map((execution) => ({ sets: execution.sets, suggestion: execution.entry.suggestion })),
     settings,
     sameContext: executions[0].sameContext,

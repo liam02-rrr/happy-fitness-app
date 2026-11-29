@@ -110,86 +110,23 @@ export function displayName(exercise) {
   return exercise.location ? `${exercise.name} · ${exercise.location}` : exercise.name;
 }
 
-// ---- Varianten (z. B. verschiedene Kabeltürme oder Griffe einer Übung) ----
-// Die Standard-Variante hat die id null und heißt wie der Ort der Übung. Jede Variante hat
-// ihre eigene Historie, weil Gewichte zwischen Geräten nicht vergleichbar sind (SPEC 1).
-
-export const DEFAULT_VARIANT_NAME = 'Standard';
-
-export function variantsOf(exercise) {
-  if (!exercise?.useVariants) return [];
-  return [{ id: null, name: exercise.location || DEFAULT_VARIANT_NAME }, ...(exercise.variants ?? [])];
-}
-
-export function variantLabel(exercise, variantId) {
-  if (!exercise?.useVariants) return exercise?.location ?? '';
-  return variantsOf(exercise).find((variant) => variant.id === (variantId ?? null))?.name ?? '';
-}
-
-// Übung mit den Werten der gewählten Variante. Eine Variante hat eigenes Foto, eigene Einstellungen
-// am Gerät, eigene Wiederholungsbereiche und optional eine eigene Erfassung (Typ und Gewichte/Stufen,
-// z. B. Klimmzugmaschine einmal in kg, einmal in Stufen). Was sie nicht festlegt, kommt von der Übung.
-export function withVariant(exercise, variantId) {
-  const variant = (exercise.variants ?? []).find((v) => v.id === variantId);
-  if (!variant) return exercise;
-  const own = {
-    location: variant.name,
-    photo: variant.photo ?? exercise.photo,
-    setupNotes: 'setupNotes' in variant ? variant.setupNotes : exercise.setupNotes,
-    repRanges: variant.repRanges ?? exercise.repRanges,
-  };
-  if (variant.type) return { ...exercise, ...own, type: variant.type, steps: variant.steps ?? null };
-  return {
-    ...exercise,
-    ...own,
-    steps: variant.step && exercise.steps?.step != null ? { ...exercise.steps, step: variant.step } : exercise.steps,
-  };
-}
-
-// Erfassung (Typ und Stufen) zweier Übungen gleich?
-const sameRecording = (a, b) => a.type === b.type && Array.isArray(a.steps?.levels) === Array.isArray(b.steps?.levels);
-
-// Anzeige mit Variante: „Cable Crunch · Life Fitness“
-export function displayNameWithVariant(exercise, variantId) {
-  const label = variantLabel(exercise, variantId);
-  return label ? `${exercise.name} · ${label}` : exercise.name;
-}
-
-export async function addVariant(exercise, name) {
-  const variant = { id: newId(), name: name.trim() };
-  const updated = { ...exercise, useVariants: true, variants: [...(exercise.variants ?? []), variant] };
-  await saveExercise(updated);
-  return { exercise: updated, variant };
-}
-
-// Übung als Variante an eine andere hängen; die ganze Historie wandert mit
-export async function mergeIntoVariant(source, target) {
-  const variants = [...(target.variants ?? [])];
-  const mapping = new Map();
-
-  // Jede neue Variante behält Foto, Einstellungen und die Erfassung, mit der ihre Historie aufgezeichnet wurde
-  const add = (name, recorded) => {
-    const variant = { id: newId(), name: name || source.name };
-    if (recorded.photo) variant.photo = recorded.photo;
-    if (recorded.setupNotes) variant.setupNotes = recorded.setupNotes;
-    if (recorded.repRanges) variant.repRanges = recorded.repRanges;
-    if (!sameRecording(recorded, target) || Array.isArray(recorded.steps?.weights) !== Array.isArray(target.steps?.weights)) {
-      variant.type = recorded.type;
-      variant.steps = recorded.steps ?? null;
-    } else if (recorded.steps?.step != null && recorded.steps.step !== target.steps?.step) {
-      variant.step = recorded.steps.step;
-    }
-    variants.push(variant);
-    return variant.id;
-  };
-  mapping.set(null, add(source.location || source.name, source));
-  for (const variant of source.variants ?? []) mapping.set(variant.id, add(variant.name, withVariant(source, variant.id)));
-
+// Zwei Übungen zusammenführen: die Historie von source wandert zu target. Hatte source eigene
+// Gewichte oder einen Ort, wird daraus eine Station der Geräte-Sammlung, damit „Letztes Mal“ und
+// Vorschläge weiterhin zu den alten Gewichten passen (SPEC 1: Gewichte nie zwischen Geräten übertragen).
+export async function mergeExercises(source, target, { stationFor }) {
   const entries = await getAllByIndex('entries', 'exerciseId', source.id);
+  const fallbackStationId = source.useStations ? null : await stationFor(source);
+  const stationIds = new Set(target.stationIds ?? []);
   for (const entry of entries) {
-    await put('entries', { ...entry, exerciseId: target.id, variantId: mapping.get(entry.variantId ?? null) });
+    const stationId = entry.stationId ?? fallbackStationId;
+    if (stationId) stationIds.add(stationId);
+    await put('entries', { ...entry, exerciseId: target.id, stationId });
   }
-  const updated = { ...target, useVariants: true, variants };
+  for (const id of source.stationIds ?? []) stationIds.add(id);
+  const useStations = target.useStations || stationIds.size > 0;
+  // Leere Liste heißt „alle Stationen“; nur füllen, wenn die Ziel-Übung schon eingeschränkt war
+  const keepAll = target.useStations && !(target.stationIds?.length);
+  const updated = { ...target, useStations, stationIds: keepAll ? [] : [...stationIds] };
   await saveExercise(updated);
   await remove('exercises', source.id);
   return updated;

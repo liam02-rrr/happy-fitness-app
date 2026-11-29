@@ -1,4 +1,4 @@
-// Tab „Übungen“ (SPEC.md, Abschnitt 6.4): Kraft | Mobility, Muskelgruppen-Filter, Suche, Foto-Karten
+// Tab „Übungen“ (SPEC.md, Abschnitt 6.4): Kraft | Mobility | Geräte, Muskelgruppen-Filter, Suche, Foto-Karten
 import { h, icon } from './dom.js';
 import { icons } from './icons.js';
 import { segmented, pills } from './controls.js';
@@ -8,13 +8,18 @@ import { openExerciseEditor } from './exercise-editor.js';
 import { CATEGORIES, listExercises } from '../models/exercises.js';
 import { MUSCLE_GROUPS, groupLabel } from '../models/muscles.js';
 import { lastDoneByExercise } from '../models/sessions.js';
+import { EQUIPMENT_KINDS, listEquipment } from '../models/equipment.js';
+import { openEquipmentEditor, recordingSummary } from './equipment-editor.js';
+import { openSheet } from './sheet.js';
 
 const ALL = 'all';
 
 export function renderExercises(section) {
   const state = { category: 'strength', group: ALL, query: '', showArchived: false };
   let exercises = [];
+  let equipment = [];
   let lastDone = new Map();
+  const EQUIPMENT = 'equipment';
 
   const list = h('div', { class: 'exercise-list' });
   const archivedToggle = h('button', { type: 'button', class: 'btn btn-ghost btn-block' });
@@ -30,15 +35,16 @@ export function renderExercises(section) {
     },
   });
 
+  const groupPills = pills([{ id: ALL, label: 'Alle' }, ...MUSCLE_GROUPS], state.group, (group) => {
+    state.group = group;
+    renderList();
+  }, { scroll: true });
   const filters = h('div', { class: 'stack-sm filters' },
-    segmented(CATEGORIES, state.category, (category) => {
+    segmented([...CATEGORIES, { id: EQUIPMENT, label: 'Geräte' }], state.category, (category) => {
       state.category = category;
       renderList();
     }),
-    pills([{ id: ALL, label: 'Alle' }, ...MUSCLE_GROUPS], state.group, (group) => {
-      state.group = group;
-      renderList();
-    }, { scroll: true }),
+    groupPills,
     h('label', { class: 'search' }, icon(icons.search), searchInput)
   );
 
@@ -47,7 +53,20 @@ export function renderExercises(section) {
     onSaved: refresh,
   });
 
-  const addButton = h('button', { type: 'button', class: 'fab', onclick: () => openEditor(null) }, icon(icons.plus), 'Neue Übung');
+  const addButton = h('button', {
+    type: 'button',
+    class: 'fab',
+    onclick: () => {
+      if (state.category !== EQUIPMENT) return openEditor(null);
+      openSheet({
+        title: 'Neues Gerät',
+        actions: EQUIPMENT_KINDS.map((kind) => ({
+          label: `${kind.one} (${kind.hint})`,
+          onClick: () => { setTimeout(() => openEquipmentEditor(null, { kind: kind.id, onSaved: refresh }), 0); },
+        })),
+      });
+    },
+  }, icon(icons.plus), h('span', { class: 'fab-label' }, 'Neue Übung'));
 
   archivedToggle.addEventListener('click', () => {
     state.showArchived = !state.showArchived;
@@ -68,12 +87,45 @@ export function renderExercises(section) {
       !url && h('span', { class: 'exercise-card-initial', 'aria-hidden': 'true' }, exercise.name.charAt(0).toUpperCase()),
       h('span', { class: 'exercise-card-text' },
         h('span', { class: 'exercise-card-name' }, exercise.name),
-        h('span', { class: 'exercise-card-meta' }, [exercise.useVariants ? `${(exercise.variants?.length ?? 0) + 1} Varianten` : exercise.location, groupLabel(exercise.muscleGroup)].filter(Boolean).join(' · '))
+        h('span', { class: 'exercise-card-meta' }, [exercise.useStations ? 'Station wählbar' : exercise.location, exercise.useGrips ? 'Griff wählbar' : null, groupLabel(exercise.muscleGroup)].filter(Boolean).join(' · '))
       )
     );
   }
 
+  // Geräte-Sammlung: Stationen und Griffe
+  function renderEquipment() {
+    const query = state.query;
+    const visible = equipment
+      .filter((item) => (state.showArchived || !item.archived) && (!query || item.name.toLowerCase().includes(query)))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    const sections = EQUIPMENT_KINDS.map((kind) => {
+      const items = visible.filter((item) => item.kind === kind.id);
+      return h('section', { class: 'stack-sm' },
+        h('h2', { class: 'month-title' }, kind.label),
+        items.length
+          ? items.map((item) => {
+            const url = photoUrl(item.photo);
+            return h('button', { type: 'button', class: `variant-card${item.archived ? ' is-archived' : ''}`, onclick: () => openEquipmentEditor(item, { onSaved: refresh }) },
+              h('span', { class: 'variant-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : item.name.charAt(0).toUpperCase()),
+              h('span', { class: 'variant-text' },
+                h('span', { class: 'variant-name' }, item.name),
+                h('span', { class: 'variant-summary' }, [kind.id === 'station' ? recordingSummary(item) : null, item.archived ? 'archiviert' : null, item.setupNotes].filter(Boolean).join(' · '))),
+              h('span', { class: 'variant-recording-action' }, '›'));
+          })
+          : h('p', { class: 'hint' }, `Noch keine ${kind.label}. ${kind.hint}.`));
+    });
+    list.replaceChildren(...sections);
+    const archivedCount = equipment.filter((item) => item.archived).length;
+    archivedToggle.hidden = archivedCount === 0;
+    archivedToggle.textContent = state.showArchived ? 'Archivierte ausblenden' : `Archivierte anzeigen (${archivedCount})`;
+  }
+
   function renderList() {
+    const isEquipment = state.category === EQUIPMENT;
+    groupPills.hidden = isEquipment;
+    searchInput.placeholder = isEquipment ? 'Gerät suchen' : 'Übung suchen';
+    addButton.querySelector('.fab-label').textContent = isEquipment ? 'Neues Gerät' : 'Neue Übung';
+    if (isEquipment) return renderEquipment();
     const matches = (exercise) =>
       exercise.category === state.category &&
       (state.group === ALL || exercise.muscleGroup === state.group) &&
@@ -105,7 +157,7 @@ export function renderExercises(section) {
   }
 
   async function refresh() {
-    [exercises, lastDone] = await Promise.all([listExercises(), lastDoneByExercise()]);
+    [exercises, lastDone, equipment] = await Promise.all([listExercises(), lastDoneByExercise(), listEquipment()]);
     renderList();
   }
 

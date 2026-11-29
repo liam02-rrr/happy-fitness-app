@@ -43,18 +43,18 @@ export async function deleteSet(set, allSets) {
 
 const isPreFatigued = (entry) => (entry.groupPosition ?? 1) >= 2;
 
-const sameVariant = (entry, variantId) => (entry.variantId ?? null) === (variantId ?? null);
+const sameStation = (entry, stationId) => (entry.stationId ?? null) === (stationId ?? null);
 
-// Frühere Ausführungen derselben Übung (und Variante) vor diesem Training, neueste zuerst.
+// Frühere Ausführungen derselben Übung an derselben Station vor diesem Training, neueste zuerst.
 // Bevorzugt der gleiche Kontext (allein/erste vs. vorermüdet, SPEC 7.1); gibt es dort nichts,
 // der andere Kontext mit sameContext = false. Beim Nachtragen zählen nur Trainings bis zum Datum.
-export async function executionHistory(exerciseId, groupPosition, currentSession, variantId = null, limit = 6) {
+export async function executionHistory(exerciseId, groupPosition, currentSession, stationId = null, limit = 6) {
   const [sessions, entries] = await Promise.all([getAll('sessions'), getAllByIndex('entries', 'exerciseId', exerciseId)]);
   const done = new Map(sessions
     .filter((s) => s.status === 'done' && s.id !== currentSession.id && s.date <= currentSession.date)
     .map((s) => [s.id, s]));
   const candidates = entries
-    .filter((entry) => done.has(entry.sessionId) && sameVariant(entry, variantId))
+    .filter((entry) => done.has(entry.sessionId) && sameStation(entry, stationId))
     .sort((a, b) => done.get(b.sessionId).date.localeCompare(done.get(a.sessionId).date));
 
   const wanted = (groupPosition ?? 1) >= 2;
@@ -70,18 +70,12 @@ export async function executionHistory(exerciseId, groupPosition, currentSession
   return executions;
 }
 
-export async function lastExecution(exerciseId, groupPosition, currentSession, variantId = null) {
-  return (await executionHistory(exerciseId, groupPosition, currentSession, variantId, 1))[0] ?? null;
-}
-
-// Zuletzt genutzte Variante einer Übung (null = Standard)
-export async function lastVariant(exerciseId) {
-  const [sessions, entries] = await Promise.all([getAll('sessions'), getAllByIndex('entries', 'exerciseId', exerciseId)]);
-  const dates = new Map(sessions.filter((s) => s.status === 'done').map((s) => [s.id, s.date]));
-  const latest = entries
-    .filter((entry) => dates.has(entry.sessionId))
-    .sort((a, b) => dates.get(b.sessionId).localeCompare(dates.get(a.sessionId)))[0];
-  return latest?.variantId ?? null;
+// „Letztes Mal“: bevorzugt mit demselben Griff, sonst die letzte Ausführung (otherGrip = true)
+export async function lastExecution(exerciseId, groupPosition, currentSession, stationId = null, gripId = null) {
+  const executions = await executionHistory(exerciseId, groupPosition, currentSession, stationId);
+  if (!executions.length) return null;
+  const sameGrip = executions.find((execution) => (execution.entry.gripId ?? null) === (gripId ?? null));
+  return sameGrip ?? { ...executions[0], otherGrip: true };
 }
 
 // Passender Satz vom letzten Mal: k-ter Satz desselben Typs, bei Drops gleiche Tiefe der Kette.

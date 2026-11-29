@@ -12,9 +12,8 @@ import { MUSCLE_GROUPS, groupLabel } from '../models/muscles.js';
 import { listExercises, displayName } from '../models/exercises.js';
 import { TIME_MODES, FEELINGS, ILLNESS, GROUP_TYPES, startSession, lastDoneByExercise } from '../models/sessions.js';
 import { getSettings } from '../models/settings.js';
-import { lastVariant } from '../models/sets.js';
 import { suggestionFor } from '../models/suggestions.js';
-import { variantLabel } from '../models/exercises.js';
+import { listEquipment, lastChoice, optionsFor } from '../models/equipment.js';
 
 export async function openTrainingFlow({ onStarted, backfill = false }) {
   const [exercises, lastDone] = await Promise.all([listExercises(), lastDoneByExercise()]);
@@ -166,7 +165,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
         h('span', { class: 'plan-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : exercise.name.charAt(0).toUpperCase()),
         h('span', { class: 'plan-text' },
           h('span', { class: 'plan-name' }, exercise.name),
-          h('span', { class: 'plan-meta' }, [exercise.useVariants ? null : exercise.location, groupLabel(exercise.muscleGroup)].filter(Boolean).join(' · ')),
+          h('span', { class: 'plan-meta' }, [exercise.useStations ? null : exercise.location, groupLabel(exercise.muscleGroup)].filter(Boolean).join(' · ')),
           h('span', { class: 'plan-reason', dataset: { reasonFor: id } })
         ),
         h('button', {
@@ -238,7 +237,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
     let reasonRun = 0;
     async function showReasons() {
       const run = ++reasonRun;
-      const settings = await getSettings();
+      const [settings, equipment] = await Promise.all([getSettings(), listEquipment()]);
       const sessionLike = { id: 'planung', date: setup.date ?? todayISO(), feeling: setup.feeling, illness: setup.illness };
       const seenGroups = new Set();
       for (const block of blocks) {
@@ -247,13 +246,17 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
           const isFirstInGroup = !seenGroups.has(exercise.muscleGroup);
           seenGroups.add(exercise.muscleGroup);
           const grouped = block.type !== 'single' && block.exerciseIds.length > 1;
-          const variantId = exercise.useVariants ? await lastVariant(id) : null;
-          const entry = { exerciseId: id, groupPosition: grouped ? position + 1 : 1, variantId };
-          const suggestion = await suggestionFor({ exercise, entry, session: sessionLike, settings, isFirstInGroup });
+          // Zuletzt genutzte Station (falls noch verfügbar) wie im Training
+          const choice = exercise.useStations ? await lastChoice(id) : { stationId: null };
+          const options = optionsFor(exercise, equipment, 'station');
+          const stationId = options.some((item) => item.id === choice.stationId) ? choice.stationId : options.length === 1 ? options[0].id : null;
+          const station = equipment.find((item) => item.id === stationId) ?? null;
+          const entry = { exerciseId: id, groupPosition: grouped ? position + 1 : 1, stationId };
+          const suggestion = await suggestionFor({ exercise, entry, session: sessionLike, settings, isFirstInGroup, station });
           if (run !== reasonRun) return;
           const el = list.querySelector(`[data-reason-for="${id}"]`);
           if (!el) continue;
-          const variant = exercise.useVariants ? variantLabel(exercise, variantId) : '';
+          const variant = station?.name ?? (exercise.useStations ? 'Station wählen' : '');
           el.textContent = [variant, suggestion ? suggestion.reason : 'Noch keine Werte – erstes Mal'].filter(Boolean).join(' · ');
           el.classList.toggle('is-uncertain', Boolean(suggestion?.uncertain));
         }

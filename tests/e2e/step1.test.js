@@ -1,4 +1,4 @@
-// Schritt 1 nach dem ersten echten Training: Reihenfolge im Training, Gewichtslisten, eigenständige Varianten
+// Nach dem ersten echten Training: Reihenfolge im Training und Gewichtslisten (Stationen: stations.test.js)
 const path = require('path');
 const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, finish } = require('./helpers.js');
 
@@ -73,50 +73,6 @@ const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, f
     await m.deleteSession((await d.getAll('sessions')).find((x) => x.status === 'active').id);
   });
 
-  // ---- Varianten: eigenes Foto, eigene Einstellungen, eigene Erfassung, eigene Bereiche ----
-  await page.goto(`${BASE}/#exercises`); await page.waitForSelector('.exercise-card');
-  await page.click('.exercise-card:has(.exercise-card-name:text-is("Butterfly"))');
-  await page.click('.view .toggle-row:has-text("Variante im Training wählen")');
-  await page.click('.view button:has-text("Variante hinzufügen")');
-  await page.waitForSelector('.view:last-of-type input[placeholder="z. B. Kabelturm hinten links"]');
-  const v = '.view:last-of-type';
-  await page.fill(`${v} input[placeholder="z. B. Kabelturm hinten links"]`, 'Gym 80');
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click(`${v} .photo-picker`)]);
-  await chooser.setFiles(path.join(__dirname, 'photo.jpg'));
-  await page.waitForSelector(`${v} .photo-picker-preview.has-photo`);
-  await page.fill(`${v} textarea`, 'Sitz 3, Griffe innen');
-  await page.click(`${v} .toggle-row:has-text("Eigene Erfassung")`);
-  await page.click(`${v} .segment:has-text("Gewichtsliste")`);
-  await page.fill(`${v} input[placeholder="z. B. 5, 9, 14, 18, 23"]`, '20, 27, 34, 41, 48');
-  await page.click(`${v} .toggle-row:has-text("Eigene Wiederholungsbereiche")`);
-  await shot('s1-variant');
-  await page.click(`${v} .view-footer .btn-primary:has-text("Übernehmen")`);
-  await page.waitForTimeout(400);
-  ok((await page.textContent('.view .variant-card')).includes('Gym 80') && (await page.textContent('.view .variant-card')).includes('5 Gewichte 20–48 kg'), 'Variante in der Liste: ' + await page.textContent('.view .variant-card'));
-  ok(await page.$('.view .variant-card .variant-thumb[style*="background-image"]') !== null, 'Varianten-Foto als Vorschau');
-  await shot('s1-editor');
-  await page.click('.view .view-footer .btn-primary'); await page.waitForTimeout(400);
-  const variant = await page.evaluate(async () => {
-    const e = (await (await import('/js/db.js')).getAll('exercises')).find((x) => x.name === 'Butterfly');
-    const v = e.variants[0];
-    return { name: v.name, photo: v.photo instanceof Blob, notes: v.setupNotes, type: v.type, weights: v.steps?.weights, ranges: Boolean(v.repRanges), exPhoto: Boolean(e.photo) };
-  });
-  ok(variant.photo && variant.notes === 'Sitz 3, Griffe innen' && variant.type === 'weight' && variant.weights.length === 5 && variant.ranges && !variant.exPhoto, 'Variante gespeichert ' + JSON.stringify(variant));
-
-  // Training mit der Variante: Foto, Einstellungen, Gewichtsliste der Variante
-  await startSession(page, [fly], { muscleGroups: ['chest'] });
-  await openTraining(page);
-  await page.click('.variant-picker .pill:has-text("Gym 80")');
-  await page.waitForFunction(() => document.querySelector('.ex-setup')?.textContent.includes('Sitz 3'));
-  ok(await page.$('.ex-card .ex-thumb[style*="background-image"]') !== null, 'Karte zeigt das Foto der Variante');
-  ok((await page.textContent('.ex-setup')).includes('Sitz 3, Griffe innen'), 'Karte zeigt die Einstellungen der Variante');
-  await page.fill('.set-row.is-focus .set-input >> nth=0', '27'); await page.press('.set-row.is-focus .set-input >> nth=0', 'Tab');
-  await page.click('.set-row.is-focus [aria-label="Gewicht mehr"]');
-  ok(await page.inputValue('.set-row.is-focus .set-input >> nth=0') === '34', 'Gewichtsliste der Variante: 27 → 34');
-  await page.click('.variant-picker .pill:has-text("Phoenix")');
-  await page.waitForFunction(() => !document.querySelector('.ex-setup')?.textContent.includes('Sitz 3'));
-  ok(await page.$('.ex-card .ex-thumb[style*="background-image"]') === null, 'Standard-Variante ohne Foto');
-  await shot('s1-training');
   ok(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'Kein seitliches Scrollen');
   finish(errors);
   await browser.close();
