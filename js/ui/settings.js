@@ -5,7 +5,8 @@ import { openSheet, confirmSheet } from './sheet.js';
 import { toast } from './toast.js';
 import { todayISO, formatDate, formatDateTime, formatNumber, parseDecimal, daysSince, daysAgoLabel, formatBytes } from './format.js';
 import { listBodyweight, addBodyweight, deleteBodyweight } from '../models/bodyweight.js';
-import { getSettings } from '../models/settings.js';
+import { getSettings, updateSettings } from '../models/settings.js';
+import { THEMES, applyTheme } from '../theme.js';
 import { createBackupFile, shareBackupFile, readBackupFile, importBackup } from '../backup.js';
 import { listInternalBackups } from '../db.js';
 import { openThresholds, countChanged, ALL_THRESHOLD_KEYS } from './thresholds.js';
@@ -26,6 +27,7 @@ export function renderSettings(section) {
       navigator.storage?.persisted?.() ?? Promise.resolve(false),
     ]);
     content.replaceChildren(
+      themeCard(settings, refresh),
       bodyweightCard(entries, refresh),
       backupCard(settings, refresh),
       notesCard(refresh),
@@ -35,6 +37,31 @@ export function renderSettings(section) {
   }
 
   refresh();
+}
+
+// Darstellung: drei Farbschemata mit Vorschau-Kacheln
+function themeCard(settings, refresh) {
+  return h('section', { class: 'card' },
+    h('div', { class: 'card-header' }, h('h2', { class: 'card-title' }, 'Darstellung')),
+    h('div', { class: 'theme-options', role: 'radiogroup', 'aria-label': 'Farbschema' }, THEMES.map((theme) => {
+      return h('button', {
+        type: 'button',
+        class: `theme-option${settings.theme === theme.id ? ' is-active' : ''}`,
+        role: 'radio',
+        'aria-checked': String(settings.theme === theme.id),
+        dataset: { theme: theme.id },
+        onclick: async () => {
+          applyTheme(theme.id);
+          await updateSettings({ theme: theme.id });
+          refresh();
+        },
+      },
+        h('span', { class: `theme-swatch theme-swatch-${theme.id}` },
+          h('span', { class: 'theme-swatch-card' }),
+          h('span', { class: 'theme-swatch-dot' })),
+        h('span', { class: 'theme-label' }, theme.label),
+        h('span', { class: 'theme-hint' }, theme.hint));
+    })));
 }
 
 function cardHeader(iconMarkup, title, aside) {

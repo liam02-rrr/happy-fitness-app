@@ -11,6 +11,8 @@
   --on-accent: #FFFFFF;
   --text: #E8ECF5;
   --text-muted: #7C8699;
+  --on-photo: #FFFFFF;
+  --initial: var(--accent-soft);
 
   --set-warmup: #5B6478;
   --set-volume: #3D7BFF;
@@ -61,4 +63,60 @@
   --tabbar-height: 64px;
   --tabbar-gap: 12px;
   --tabbar-bg: rgba(18, 26, 43, 0.86);
+
+  /* Vorschau-Kacheln der Farbschemata (Einstellungen → Darstellung), gelten in jedem Schema */
+  --preview-dark-bg: #0A0F1C;
+  --preview-dark-surface: #1A2438;
+  --preview-dark-accent: #3D7BFF;
+  --preview-light-bg: #F3EDE3;
+  --preview-light-surface: #FFFCF7;
+  --preview-sand-accent: #7B4B2A;
+  --preview-terra-accent: #B33A2B;
+}
+
+/* Helle Farbschemata (Einstellungen → Darstellung). Fotos bleiben mit dunklem Verlauf, Schrift darauf weiß. */
+:root[data-theme="sand"],
+:root[data-theme="terra"] {
+  --bg: #F3EDE3;
+  --surface: #FFFCF7;
+  --surface-2: #EEE6D9;
+  --border: #E0D3C0;
+  --on-accent: #FFFFFF;
+  --text: #2A1F17;
+  --text-muted: #85766A;
+  --on-photo: #FFFFFF;
+  --initial: #FFFFFF;
+
+  --set-warmup: #B3A694;
+
+  --success: #2F8A57;
+  --warning: #B7811A;
+  --danger: #C0392B;
+
+  --photo-overlay: linear-gradient(180deg, rgba(30, 20, 12, 0) 25%, rgba(30, 20, 12, 0.82) 100%);
+  --scrim: rgba(42, 31, 23, 0.4);
+  --shadow-float: 0 10px 30px rgba(74, 52, 32, 0.18);
+  --tabbar-bg: rgba(255, 252, 247, 0.9);
+}
+
+/* Sand + Braun */
+:root[data-theme="sand"] {
+  --accent: #7B4B2A;
+  --accent-soft: #8E5A35;
+  --accent-dim: #EADBC8;
+  --set-volume: #7B4B2A;
+  --set-intense: #C8642D;
+  --set-drop: #DDA06C;
+  --photo-empty: linear-gradient(135deg, #A87B57 0%, #6E4427 75%);
+}
+
+/* Sand + Rot */
+:root[data-theme="terra"] {
+  --accent: #B33A2B;
+  --accent-soft: #A63527;
+  --accent-dim: #F2D9D2;
+  --set-volume: #B33A2B;
+  --set-intense: #D9822B;
+  --set-drop: #E8AE72;
+  --photo-empty: linear-gradient(135deg, #CF6A4F 0%, #8E2B1F 75%);
 }

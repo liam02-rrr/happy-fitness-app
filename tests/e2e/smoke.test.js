@@ -2,7 +2,7 @@
 // erfassen (Superset, Drop, Timer), Abschluss, Verlauf, Schwellenwerte, Offline-Start
 const path = require('path');
 const os = require('os');
-const { BASE, launch, ok, importNotes, finish } = require('./helpers.js');
+const { BASE, launch, ok, importNotes, goToExercise, finish } = require('./helpers.js');
 
 (async () => {
   const { browser, context, page, errors } = await launch();
@@ -17,7 +17,7 @@ const { BASE, launch, ok, importNotes, finish } = require('./helpers.js');
   await page.waitForSelector('.stepper-input');
   await page.fill('.stepper-input', '82,5');
   await page.click('text=Eintragen');
-  await page.waitForSelector('.card:first-child .list-row');
+  await page.waitForSelector('.card .list-row');
   ok((await page.textContent('.value-lg')).includes('82,5'), 'Körpergewicht eingetragen');
 
   // Übung anlegen mit Foto
@@ -53,37 +53,45 @@ const { BASE, launch, ok, importNotes, finish } = require('./helpers.js');
   ok((await page.$$('.plan-group')).length === 1, 'Superset in der Planung');
   await page.waitForFunction(() => [...document.querySelectorAll('.plan-reason')].every((e) => e.textContent));
   await page.click('.view-footer .btn-primary');
-  await page.waitForSelector('.ex-card');
-  await page.waitForTimeout(300);
-  ok((await page.$$('.superset .ex-card')).length === 2, 'Training mit Superset gestartet');
+  await page.waitForSelector('.tp-page');
+  await page.waitForTimeout(400);
+  ok((await page.$$eval('.tp-badge', (els) => els.filter((e) => e.textContent.startsWith('Superset')).length)) === 2, 'Training mit Superset gestartet (eine Seite je Übung)');
 
   // Latziehen: Satz mit 2 Taps, Drop, Timer
-  const lat = '.ex-card:has(.ex-name:text-is("Latziehen"))';
-  await page.click(`${lat} .set-row.is-focus .rir-chip:has-text("2")`);
-  await page.click(`${lat} .set-row.is-focus .set-check`);
+  const lat = await goToExercise(page, 'Latziehen');
+  await page.click(`${lat} .tp-editor .rir-chip:has-text("2")`);
+  await page.click(`${lat} .tp-check`);
   await page.waitForTimeout(200);
   ok(await page.isVisible('.rest-timer'), 'Pausentimer läuft');
   await page.click('.rest-skip');
-  await page.click(`${lat} .set-row.is-focus .set-check`);
+  await page.click(`${lat} .tp-check`);
   await page.waitForTimeout(200);
   await page.click('.rest-skip');
-  await page.click(`${lat} .set-row.is-done >> nth=1 >> .drop-btn`);
-  await page.click(`${lat} .set-row.is-focus .set-check`);
+  await page.click(`${lat} .tp-chip >> nth=1`);
+  await page.click(`${lat} .drop-btn`);
+  const dropTitle = await page.waitForSelector(`${lat} .tp-editor .set-title:text-is("Drop")`, { timeout: 3000 }).then(() => 'Drop').catch(() => 'fehlt');
+  ok(dropTitle === 'Drop', 'Drop angelegt und ausgewählt ' + dropTitle);
+  await page.click(`${lat} .tp-check`);
   await page.waitForTimeout(200);
   ok(await page.isHidden('.rest-timer'), 'Drop ohne Pause');
 
   // Superset: Fokus springt, Pause nach der Runde
-  await page.click('.superset .ex-card >> nth=0 >> .set-compact-text >> nth=0');
-  await page.click('.superset .set-row.is-open .set-check');
-  await page.waitForTimeout(200);
-  const focusName = await page.$eval('.set-row.is-focus', (el) => el.closest('.ex-card').querySelector('.ex-name').textContent);
-  ok(focusName === 'Sissy Squat', 'Superset: Fokus springt zur zweiten Übung');
-  await page.click('.set-row.is-focus .set-check');
+  const side = await goToExercise(page, 'Side Squat');
+  await page.click(`${side} .tp-chip >> nth=0`);
+  await page.click(`${side} .tp-check`);
+  await page.waitForTimeout(700);
+  const shown = await page.evaluate(() => {
+    const pager = document.querySelector('.tp-pager');
+    return document.querySelectorAll('.tp-page')[Math.round(pager.scrollLeft / pager.clientWidth)].querySelector('.tp-name').textContent;
+  });
+  ok(shown === 'Sissy Squat', 'Superset: wischt automatisch zur zweiten Übung');
+  const sissy = await goToExercise(page, 'Sissy Squat');
+  await page.click(`${sissy} .tp-check`);
   await page.waitForTimeout(200);
   ok(await page.isVisible('.rest-timer'), 'Superset: Pause nach der Runde');
 
   // Abschluss und Verlauf
-  await page.click('.active-footer .btn-secondary');
+  await page.click('.view-action');
   await page.waitForSelector('.finish-total');
   await page.fill('.view:last-of-type textarea', 'Rundum-Test');
   await page.click('.view:last-of-type .view-footer .btn-primary');

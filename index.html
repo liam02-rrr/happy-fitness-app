@@ -18,6 +18,13 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icons/icon-192.png" type="image/png">
 
+  <!-- Farbschema vor dem ersten Bild setzen (gemerkt von js/theme.js) -->
+  <script>
+    try {
+      var theme = localStorage.getItem('overload-theme');
+      if (theme && theme !== 'dark') document.documentElement.dataset.theme = theme;
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/components.css">
