@@ -14,6 +14,7 @@ import {
 } from '../models/exercises.js';
 import { DEFAULT_SETTINGS } from '../models/settings.js';
 import { numberStepper } from './set-row.js';
+import { kgStepsField } from './steps-field.js';
 import { getAllByIndex, newId, saveInternalBackup } from '../db.js';
 
 // Standard-Richtung je Typ: Band = schwächeres Band ist schwerer, Assistenz = weniger ist schwerer
@@ -37,7 +38,8 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
   const isNew = !existing;
   const draft = structuredClone(existing ?? newExercise(defaults));
   // Eingaben für beide Erfassungsarten merken, damit ein Typwechsel nichts verliert
-  let kgSteps = draft.steps?.step != null ? { ...draft.steps } : { ...(DEFAULT_KG_STEPS[draft.type] ?? DEFAULT_KG_STEPS.weight) };
+  const kgBasedSteps = draft.steps?.step != null || Array.isArray(draft.steps?.weights);
+  let kgField = kgStepsField(kgBasedSteps ? draft.steps : null, DEFAULT_KG_STEPS[draft.type] ?? DEFAULT_KG_STEPS.weight);
   let levelText = draft.steps?.levels?.map((level) => (typeof level === 'number' ? formatNumber(level) : level)).join(', ') ?? '';
   let direction = draft.steps?.harderDirection ?? DEFAULT_DIRECTION[draft.type] ?? 'up';
   let assistedMode = draft.type === 'assisted' && draft.steps?.levels ? 'levels' : 'kg';
@@ -85,13 +87,6 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
 
   // Gewichtsstufen bzw. Stufenliste, abhängig vom Typ
   const stepsBox = h('div', { class: 'stack-sm' });
-  const numberInput = (key) => h('input', {
-    class: 'field field-num num',
-    type: 'text',
-    inputMode: 'decimal',
-    value: formatNumber(kgSteps[key]),
-    oninput: (event) => { kgSteps[key] = parseDecimal(event.target.value); },
-  });
   const renderSteps = () => {
     const type = draft.type;
     const parts = [];
@@ -117,21 +112,14 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
       );
     } else {
       const unit = type === 'assisted' ? 'Assistenz in kg' : type === 'bodyweight' ? 'Zusatzgewicht in kg' : 'Gewicht in kg';
-      parts.push(
-        h('p', { class: 'form-label' }, unit),
-        h('div', { class: 'triple' },
-          field('Von', numberInput('min')),
-          field('Bis', numberInput('max')),
-          field('Schritt', numberInput('step'))
-        )
-      );
+      parts.push(h('p', { class: 'form-label' }, unit), kgField.el);
     }
     stepsBox.replaceChildren(...parts);
   };
 
   const typePills = pills(EXERCISE_TYPES, draft.type, (type) => {
     draft.type = type;
-    if (DEFAULT_KG_STEPS[type] && !existing) kgSteps = { ...DEFAULT_KG_STEPS[type] };
+    if (DEFAULT_KG_STEPS[type] && !existing) kgField = kgStepsField(null, DEFAULT_KG_STEPS[type]);
     if (!draft.steps?.harderDirection) direction = DEFAULT_DIRECTION[type] ?? 'up';
     renderSteps();
   });
@@ -194,36 +182,18 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
     }
     variantsBox.replaceChildren(
       h('p', { class: 'hint' }, `Standard: „${locationInput.value.trim() || DEFAULT_VARIANT_NAME}“ (Ort der Übung). Im Training wählst du die Variante über Pillen.`),
-      ...variants.map((variant) => h('div', { class: 'variant-item' },
-        h('div', { class: 'variant-row' },
-          h('input', {
-            class: 'field', type: 'text', value: variant.name, placeholder: 'Name der Variante',
-            oninput: (event) => { variant.name = event.target.value; },
-          }),
-          h('button', {
-            type: 'button', class: 'icon-btn', 'aria-label': 'Variante entfernen',
-            onclick: async () => {
-              const used = existing && (await getAllByIndex('entries', 'exerciseId', existing.id)).some((entry) => entry.variantId === variant.id);
-              if (used) {
-                toast('Diese Variante hat eine Historie und bleibt erhalten.', { variant: 'danger' });
-                return;
-              }
-              variants.splice(variants.indexOf(variant), 1);
-              renderVariants();
-            },
-          }, icon(icons.trash))
-        ),
-        h('button', { type: 'button', class: 'variant-recording', onclick: () => editVariantRecording(variant) },
-          h('span', {}, recordingSummary(variant)),
-          h('span', { class: 'variant-recording-action' }, 'Erfassung ›'))
-      )),
+      ...variants.map((variant) => {
+        const url = photoUrl(variant.photo);
+        return h('button', { type: 'button', class: 'variant-card', onclick: () => openVariantEditor(variant) },
+          h('span', { class: 'variant-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : (variant.name || '?').charAt(0).toUpperCase()),
+          h('span', { class: 'variant-text' },
+            h('span', { class: 'variant-name' }, variant.name || 'Ohne Namen'),
+            h('span', { class: 'variant-summary' }, [recordingSummary(variant), variant.setupNotes].filter(Boolean).join(' · '))),
+          h('span', { class: 'variant-recording-action' }, 'Bearbeiten ›'));
+      }),
       h('button', {
         type: 'button', class: 'btn btn-ghost btn-block',
-        onclick: () => {
-          variants.push({ id: newId(), name: '' });
-          renderVariants();
-          variantsBox.querySelectorAll('.variant-row input[type="text"]:not(.variant-step)')[variants.length - 1]?.focus();
-        },
+        onclick: () => openVariantEditor({ id: newId(), name: '' }, { isNew: true }),
       }, icon(icons.plus), 'Variante hinzufügen')
     );
   };
@@ -238,24 +208,71 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
     if (Array.isArray(steps.levels)) {
       return steps.levels.length ? `${typeLabel} · Stufen ${steps.levels[0]}–${steps.levels.at(-1)}` : `${typeLabel} · Stufen fehlen`;
     }
+    if (Array.isArray(steps.weights)) return `${typeLabel} · ${steps.weights.length} Gewichte ${formatNumber(steps.weights[0])}–${formatNumber(steps.weights.at(-1))} kg`;
     return `${typeLabel} · ${formatNumber(steps.min)}–${formatNumber(steps.max)} kg, Schritt ${formatNumber(steps.step)}`;
   }
 
-  // Eigene Erfassung (Typ und Stufen) nur für diese Variante
-  function editVariantRecording(variant) {
+  // Variante bearbeiten: eigenes Foto, Name, Einstellungen am Gerät, Erfassung und Wiederholungsbereiche.
+  // Ohne eigene Erfassung bzw. eigene Bereiche gelten die der Übung.
+  function openVariantEditor(variant, { isNew = false } = {}) {
+    const base = variant.type ? variant : { type: draft.type, steps: draft.steps };
     const state = {
-      type: variant.type ?? draft.type,
-      mode: Array.isArray((variant.type ? variant.steps : draft.steps)?.levels) ? 'levels' : 'kg',
-      kg: { ...(DEFAULT_KG_STEPS[variant.type ?? draft.type] ?? DEFAULT_KG_STEPS.weight), ...((variant.type ? variant.steps : draft.steps)?.step != null ? (variant.type ? variant.steps : draft.steps) : {}) },
-      levelText: ((variant.type ? variant.steps : draft.steps)?.levels ?? []).join(', '),
-      direction: (variant.type ? variant.steps : draft.steps)?.harderDirection ?? DEFAULT_DIRECTION[variant.type ?? draft.type] ?? 'up',
+      name: variant.name ?? '',
+      photo: variant.photo ?? null,
+      setupNotes: variant.setupNotes ?? '',
+      ownRecording: Boolean(variant.type),
+      type: base.type,
+      mode: Array.isArray(base.steps?.levels) ? 'levels' : 'kg',
+      levelText: (base.steps?.levels ?? []).join(', '),
+      direction: base.steps?.harderDirection ?? DEFAULT_DIRECTION[base.type] ?? 'up',
+      ownRanges: Boolean(variant.repRanges),
+      ranges: structuredClone(variant.repRanges ?? draft.repRanges ?? { volume: DEFAULT_SETTINGS.volumeRange, intense: DEFAULT_SETTINGS.intenseRange }),
     };
-    const fields = h('div', { class: 'stack-sm' });
+    let field2 = kgStepsField(base.steps?.step != null || base.steps?.weights ? base.steps : null, DEFAULT_KG_STEPS[base.type] ?? DEFAULT_KG_STEPS.weight);
+
+    // Foto
+    const preview = h('div', { class: 'photo-picker-preview' });
+    const input = h('input', { type: 'file', accept: 'image/*', hidden: true });
+    const removeBtn = h('button', { type: 'button', class: 'photo-remove', 'aria-label': 'Foto entfernen' }, icon(icons.close));
+    const renderPhoto = () => {
+      preview.style.backgroundImage = state.photo ? `url("${photoUrl(state.photo)}")` : '';
+      preview.classList.toggle('has-photo', Boolean(state.photo));
+      removeBtn.hidden = !state.photo;
+    };
+    input.addEventListener('change', async () => {
+      const file = input.files[0];
+      input.value = '';
+      if (!file) return;
+      try {
+        state.photo = await resizePhoto(file);
+        renderPhoto();
+      } catch (error) {
+        toast(error.message, { variant: 'danger' });
+      }
+    });
+    removeBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      state.photo = null;
+      renderPhoto();
+    });
+    renderPhoto();
+
+    // Erfassung
+    const recordingBox = h('div', { class: 'stack-sm' });
     const levelMode = () => state.type === 'band' || state.type === 'level' || (state.type === 'assisted' && state.mode === 'levels');
-    const renderFields = () => {
-      const parts = [];
+    const renderRecording = () => {
+      if (!state.ownRecording) {
+        recordingBox.replaceChildren(h('p', { class: 'hint' }, `Wie Übung: ${recordingSummary({ type: draft.type, steps: draft.steps })}`));
+        return;
+      }
+      const parts = [pills(EXERCISE_TYPES, state.type, (type) => {
+        state.type = type;
+        if (DEFAULT_DIRECTION[type]) state.direction = DEFAULT_DIRECTION[type];
+        field2 = kgStepsField(null, DEFAULT_KG_STEPS[type] ?? DEFAULT_KG_STEPS.weight);
+        renderRecording();
+      })];
       if (state.type === 'assisted') {
-        parts.push(segmented([{ id: 'kg', label: 'In kg' }, { id: 'levels', label: 'In Stufen' }], state.mode, (mode) => { state.mode = mode; renderFields(); }));
+        parts.push(segmented([{ id: 'kg', label: 'In kg' }, { id: 'levels', label: 'In Stufen' }], state.mode, (mode) => { state.mode = mode; renderRecording(); }));
       }
       if (state.type === 'time') {
         parts.push(h('p', { class: 'hint' }, 'Erfasst werden Sekunden.'));
@@ -268,65 +285,85 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
           field('Schwerer ist', segmented([{ id: 'up', label: 'Höhere Stufe' }, { id: 'down', label: 'Niedrigere Stufe' }], state.direction, (value) => { state.direction = value; }))
         );
       } else {
-        const kgInput = (key) => h('input', {
-          class: 'field field-num num', type: 'text', inputMode: 'decimal', value: formatNumber(state.kg[key]),
-          oninput: (event) => { state.kg[key] = parseDecimal(event.target.value); },
-        });
-        parts.push(h('div', { class: 'triple' }, field('Von', kgInput('min')), field('Bis', kgInput('max')), field('Schritt', kgInput('step'))));
+        parts.push(field2.el);
       }
-      fields.replaceChildren(...parts);
+      recordingBox.replaceChildren(...parts);
     };
-    renderFields();
+    renderRecording();
 
-    openSheet({
-      title: `Erfassung: ${variant.name || 'Variante'}`,
-      text: 'Gilt nur für diese Variante, z. B. Klimmzugmaschine einmal in Stufen, einmal in kg.',
-      content: h('div', { class: 'stack-sm' },
-        pills(EXERCISE_TYPES, state.type, (type) => {
-          state.type = type;
-          if (DEFAULT_DIRECTION[type]) state.direction = DEFAULT_DIRECTION[type];
-          renderFields();
-        }),
-        fields
+    // Wiederholungsbereiche
+    const rangesBox = h('div', { class: 'stack-sm' });
+    const renderRangesBox = () => {
+      rangesBox.replaceChildren(...(state.ownRanges ? [['Volumensatz von', 'volume', 'min'], ['Volumensatz bis', 'volume', 'max'], ['Intensivsätze von', 'intense', 'min'], ['Intensivsätze bis', 'intense', 'max']]
+        .map(([label, part, key]) => h('div', { class: 'threshold-row' },
+          h('span', { class: 'threshold-label' }, label),
+          numberStepper({ value: state.ranges[part][key], step: 1, min: 1, max: 60, unit: 'Wdh.', label, decimals: false, onChange: (value) => { state.ranges[part][key] = value; } }))) : []));
+    };
+    renderRangesBox();
+
+    const nameField = h('input', { class: 'field', type: 'text', value: state.name, placeholder: 'z. B. Kabelturm hinten links', autocapitalize: 'sentences', oninput: (event) => { state.name = event.target.value; } });
+
+    const apply = () => {
+      const name = state.name.trim();
+      if (!name) {
+        toast('Bitte einen Namen für die Variante eingeben.', { variant: 'danger' });
+        return;
+      }
+      let steps;
+      if (state.ownRecording) {
+        if (levelMode()) {
+          const levels = parseLevels(state.levelText);
+          if (levels.length < 2) {
+            toast('Bitte mindestens zwei Stufen eingeben.', { variant: 'danger' });
+            return;
+          }
+          steps = { levels, harderDirection: state.direction };
+        } else if (state.type !== 'time') {
+          steps = field2.read();
+          if (!steps) return;
+        } else {
+          steps = null;
+        }
+      }
+      if (state.ownRanges && ['volume', 'intense'].some((part) => state.ranges[part].min == null || state.ranges[part].max == null || state.ranges[part].min > state.ranges[part].max)) {
+        toast('Wiederholungsbereiche prüfen: „von“ darf nicht größer als „bis“ sein.', { variant: 'danger' });
+        return;
+      }
+      variant.name = name;
+      variant.photo = state.photo ?? undefined;
+      variant.setupNotes = state.setupNotes.trim();
+      delete variant.step;
+      if (state.ownRecording) Object.assign(variant, { type: state.type, steps });
+      else { delete variant.type; delete variant.steps; }
+      if (state.ownRanges) variant.repRanges = structuredClone(state.ranges);
+      else delete variant.repRanges;
+      if (isNew) variants.push(variant);
+      renderVariants();
+      closeVariant();
+    };
+
+    const closeVariant = openView({
+      title: isNew ? 'Neue Variante' : 'Variante bearbeiten',
+      content: h('div', { class: 'form' },
+        h('div', { class: 'photo-picker', role: 'button', tabindex: '0', onclick: () => input.click() },
+          preview, h('span', { class: 'photo-picker-label' }, icon(icons.camera), 'Foto der Variante'), removeBtn, input),
+        formSection(null,
+          field('Name', nameField, `Variante von ${nameInput.value.trim() || 'dieser Übung'}`),
+          field('Einstellungen am Gerät', h('textarea', { class: 'field field-area', rows: 2, placeholder: 'z. B. Sitz 4, Griff weit', value: state.setupNotes, oninput: (event) => { state.setupNotes = event.target.value; } }))
+        ),
+        formSection('Erfassung',
+          toggleRow('Eigene Erfassung', state.ownRecording, (value) => { state.ownRecording = value; renderRecording(); }, 'Typ und Gewichte bzw. Stufen nur für diese Variante'),
+          recordingBox
+        ),
+        formSection('Wiederholungen',
+          toggleRow('Eigene Wiederholungsbereiche', state.ownRanges, (value) => { state.ownRanges = value; renderRangesBox(); }),
+          rangesBox
+        ),
+        !isNew && h('p', { class: 'hint' }, 'Änderungen werden mit „Speichern“ der Übung übernommen.')
       ),
-      actions: [
-        {
-          label: 'Übernehmen',
-          variant: 'primary',
-          onClick: () => {
-            let steps = null;
-            if (levelMode()) {
-              const levels = parseLevels(state.levelText);
-              if (levels.length < 2) {
-                toast('Bitte mindestens zwei Stufen eingeben.', { variant: 'danger' });
-                return false;
-              }
-              steps = { levels, harderDirection: state.direction };
-            } else if (state.type !== 'time') {
-              const { min, max, step } = state.kg;
-              if ([min, max, step].some((value) => value == null) || max <= min || step <= 0) {
-                toast('Bitte Gewichtsstufen prüfen: Von < Bis, Schritt > 0.', { variant: 'danger' });
-                return false;
-              }
-              steps = { min, max, step };
-            }
-            Object.assign(variant, { type: state.type, steps });
-            delete variant.step;
-            renderVariants();
-            return true;
-          },
-        },
-        {
-          label: 'Wie Übung',
-          onClick: () => {
-            delete variant.type;
-            delete variant.steps;
-            delete variant.step;
-            renderVariants();
-          },
-        },
-      ],
+      footer: h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: apply }, 'Übernehmen'),
     });
+    if (isNew) setTimeout(() => nameField.focus(), 300);
   }
 
   // Speichern mit Prüfung
@@ -349,12 +386,8 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
       }
       steps = { levels, harderDirection: direction };
     } else if (type !== 'time') {
-      const { min, max, step } = kgSteps;
-      if ([min, max, step].some((value) => value == null) || min < 0 || max <= min || step <= 0) {
-        toast('Bitte Gewichtsstufen prüfen: Von < Bis, Schritt > 0.', { variant: 'danger' });
-        return;
-      }
-      steps = { min, max, step };
+      steps = kgField.read();
+      if (!steps) return;
     }
 
     if (customRanges) {

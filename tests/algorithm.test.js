@@ -1,4 +1,5 @@
 import { shiftLoad, roundToStep } from '../js/algorithm/loads.js';
+import { parseWeightList, generateWeightList } from '../js/models/exercises.js';
 import { epley, effectiveLoad, sessionBestE1rm, ordinalScore, performanceIndex } from '../js/algorithm/e1rm.js';
 import { jumpStrategy } from '../js/algorithm/jumps.js';
 import { readinessEffects } from '../js/algorithm/readiness.js';
@@ -34,6 +35,38 @@ export default {
     assert.equal(roundToStep(37, { min: 0, step: 5 }, 'down'), 35);
     assert.equal(roundToStep(56.4, { min: 0, step: 2.5 }, 'nearest'), 57.5);
     assert.equal(roundToStep(22, { min: 4, step: 4 }, 'down'), 20);
+  },
+
+  // ---- Gewichtslisten (ungleichmäßige Sprünge) ----
+  'Gewichtsliste: Text und Muster'(assert) {
+    assert.equal(parseWeightList('5, 9; 14 18,23 9').join(','), '5,9,14,18,23');
+    assert.equal(parseWeightList('2,5').join(','), '2,5');
+    assert.equal(generateWeightList(5, [4, 5], 32).join(','), '5,9,14,18,23,27,32');
+  },
+  'Gewichtsliste: schwerer/leichter springt zum nächsten echten Gewicht'(assert) {
+    const tower = { type: 'weight', steps: { weights: [5, 9, 14, 18, 23], min: 5, max: 23, step: 4 } };
+    assert.equal(shiftLoad({ weight: 14 }, tower, 1, S).weight, 18);
+    assert.equal(shiftLoad({ weight: 14 }, tower, -2, S).weight, 5);
+    assert.equal(shiftLoad({ weight: 23 }, tower, 1, S).weight, 23);
+    assert.equal(shiftLoad({ weight: 15 }, tower, 1, S).weight, 18);
+  },
+  'Gewichtsliste: Runden auf vorhandene Gewichte'(assert) {
+    const steps = { weights: [5, 9, 14, 18, 23] };
+    assert.equal(roundToStep(16.6, steps, 'down'), 14);
+    assert.equal(roundToStep(16.6, steps, 'up'), 18);
+    assert.equal(roundToStep(16.6, steps, 'nearest'), 18);
+  },
+  'Gewichtsliste: Vorschlag nutzt den nächsten echten Sprung'(assert) {
+    const tower = { type: 'weight', steps: { weights: [40, 44, 49, 53], min: 40, max: 53, step: 4 } };
+    const r = suggest(tower, [session(set('intense', 44, 10), set('intense', 44, 10), set('intense', 44, 10))]);
+    assert.equal(loads(r)[0], 49);
+  },
+
+  'Gewichtsliste: alte Gewichte außerhalb der Liste rasten ein'(assert) {
+    const tower = { type: 'weight', steps: { weights: [15, 19, 24, 28, 33], min: 15, max: 33, step: 4 } };
+    const r = suggest(tower, [session(set('volume', 20, 12), set('intense', 27, 7), set('intense', 27, 6))]);
+    assert.ok(r.sets.every((s) => tower.steps.weights.includes(s.load.weight)), r.sets.map((s) => s.load.weight).join(','));
+    assert.equal(loads(r)[0], 28);
   },
 
   // ---- 1RM (7.3) ----
