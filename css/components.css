@@ -2519,3 +2519,60 @@ button.set-badge {
   font-weight: 600;
   color: var(--accent-soft);
 }
+
+/* Gewichtsliste */
+.pattern-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-inner);
+  border: 1px dashed var(--border);
+}
+
+/* Varianten im Editor */
+.variant-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-2);
+  border-radius: var(--radius-inner);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.variant-thumb {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--radius-inner);
+  background: var(--photo-empty);
+  background-size: cover;
+  background-position: center;
+  font-weight: 800;
+  color: var(--accent-soft);
+}
+
+.variant-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.variant-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.variant-summary {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

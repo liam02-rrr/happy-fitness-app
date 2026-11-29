@@ -5,6 +5,17 @@ export const isLevelBased = (exercise) => Array.isArray(exercise.steps?.levels);
 
 const round2 = (value) => Math.round(value * 100) / 100;
 
+// Gerät mit ungleichmäßigen Sprüngen: Liste der verfügbaren Gewichte (z. B. 5, 9, 14, 18, 23)
+export const weightList = (steps) => (Array.isArray(steps?.weights) && steps.weights.length ? steps.weights : null);
+
+function nearestIndex(list, weight) {
+  let best = 0;
+  list.forEach((value, i) => {
+    if (Math.abs(value - weight) < Math.abs(list[best] - weight)) best = i;
+  });
+  return best;
+}
+
 function clampKg(weight, steps) {
   const min = steps?.min ?? 0;
   const max = steps?.max ?? Infinity;
@@ -13,6 +24,12 @@ function clampKg(weight, steps) {
 
 // Gewicht auf die nächste verfügbare Stufe runden. direction: 'down' | 'up' | 'nearest'
 export function roundToStep(weight, steps, direction = 'nearest') {
+  const list = weightList(steps);
+  if (list && weight != null) {
+    if (direction === 'down') return [...list].reverse().find((value) => value <= weight + 1e-9) ?? list[0];
+    if (direction === 'up') return list.find((value) => value >= weight - 1e-9) ?? list.at(-1);
+    return list[nearestIndex(list, weight)];
+  }
   const step = steps?.step;
   if (weight == null || !step) return weight;
   const min = steps.min ?? 0;
@@ -43,7 +60,15 @@ export function shiftLoad(load, exercise, n, settings) {
     return { level: levels[next] };
   }
 
-  if (load.weight == null || !steps?.step) return null;
+  if (load.weight == null) return null;
+  const list = weightList(steps);
+  if (list) {
+    // Assistenz: schwerer = weniger Hilfe = weiter vorn in der Liste
+    const index = nearestIndex(list, load.weight);
+    const next = Math.min(list.length - 1, Math.max(0, index + (type === 'assisted' ? -n : n)));
+    return { weight: list[next] };
+  }
+  if (!steps?.step) return null;
   // Assistenz: schwerer = weniger Hilfe
   const delta = (type === 'assisted' ? -n : n) * steps.step;
   return { weight: clampKg(load.weight + delta, steps) };

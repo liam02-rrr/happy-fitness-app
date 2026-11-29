@@ -2,7 +2,7 @@
 // Reine Funktion: bekommt Historie und Einstellungen, liefert Sätze und eine Begründung in einem Satz.
 // Evidenz: Doppelte Progression und RIR-Steuerung sind als Prinzipien gut belegt;
 // die konkreten Schwellenwerte sind Heuristiken und deshalb alle einstellbar.
-import { shiftLoad, roundToStep, loadRank, loadOf, sameLoad, isLevelBased } from './loads.js';
+import { shiftLoad, roundToStep, loadRank, loadOf, sameLoad, isLevelBased, weightList } from './loads.js';
 import { sessionBestE1rm } from './e1rm.js';
 import { jumpStrategy } from './jumps.js';
 import { readinessEffects } from './readiness.js';
@@ -155,7 +155,9 @@ export function suggestExercise({ exercise, history, settings: baseSettings, sam
     }
   } else if (intense.every((set) => (set.reps ?? 0) >= repMax)) {
     // Obergrenze in allen Intensivsätzen erreicht → steigern, Sprung-Strategie beachten
-    const stepKg = isLevelBased(exercise) ? null : exercise.steps?.step;
+    // Größe des nächsten echten Sprungs (bei Gewichtslisten nicht immer gleich)
+    const nextUp = isLevelBased(exercise) ? null : shiftLoad(topLoad, exercise, 1, settings);
+    const stepKg = nextUp?.weight != null && topLoad.weight != null ? Math.abs(nextUp.weight - topLoad.weight) || null : null;
     const { strategy, reps: jumpReps } = jumpStrategy(stepKg, e1rm, settings);
     strategyUsed = strategy;
     const reportedRir = Math.max(...intense.map((set) => set.rir ?? settings.defaultRIR));
@@ -245,8 +247,15 @@ export function suggestExercise({ exercise, history, settings: baseSettings, sam
 
   function finish(resultSets, text, extra = {}) {
     const reasonText = [text, ...effects.labels].filter(Boolean).join(' · ');
+    // Bei Gewichtslisten nur Gewichte vorschlagen, die es am Gerät gibt (alte Werte rasten ein)
+    const list = weightList(exercise.steps);
+    const snapped = list
+      ? resultSets.map((set) => (set.load?.weight != null && !list.includes(set.load.weight)
+        ? { ...set, load: { weight: roundToStep(set.load.weight, exercise.steps, 'nearest') } }
+        : set))
+      : resultSets;
     return {
-      sets: resultSets,
+      sets: snapped,
       reason: reasonText,
       uncertain: !sameContext,
       reduced: effects.reduced,

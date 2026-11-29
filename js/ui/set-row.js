@@ -63,12 +63,39 @@ function levelStepper({ value, exercise, onChange }) {
 }
 
 // Last-Eingabe passend zum Übungstyp (kg, Stufe/Band oder Sekunden)
+// Gewicht aus einer Gewichtsliste (Geräte mit ungleichmäßigen Sprüngen); Eintippen bleibt möglich
+function weightListStepper({ value, weights, unit, onChange }) {
+  const input = h('input', {
+    class: 'set-input num', type: 'text', inputMode: 'decimal',
+    value: value != null ? formatNumber(value) : '', placeholder: '–', 'aria-label': 'Gewicht',
+    onchange: () => onChange(parseDecimal(input.value)),
+    onfocus: () => input.select(),
+  });
+  const change = (direction) => {
+    const current = parseDecimal(input.value);
+    let next;
+    if (current == null) next = direction > 0 ? weights[0] : weights.at(-1);
+    else if (direction > 0) next = weights.find((w) => w > current + 1e-9) ?? weights.at(-1);
+    else next = [...weights].reverse().find((w) => w < current - 1e-9) ?? weights[0];
+    input.value = formatNumber(next);
+    onChange(next);
+  };
+  return h('div', { class: 'set-stepper' },
+    h('button', { type: 'button', class: 'set-step', 'aria-label': 'Gewicht weniger', onclick: () => change(-1) }, icon(icons.minus)),
+    h('label', { class: 'set-value' }, input, h('span', { class: 'set-unit' }, unit)),
+    h('button', { type: 'button', class: 'set-step', 'aria-label': 'Gewicht mehr', onclick: () => change(1) }, icon(icons.plus))
+  );
+}
+
 export function loadStepper(set, exercise, settings, onChange) {
   if (exercise.type === 'time') {
     return numberStepper({ value: set.seconds, step: settings.timeStep, unit: 's', label: 'Sekunden', decimals: false, onChange: (seconds) => onChange({ seconds }) });
   }
   if (usesLevelSteps(exercise)) {
     return levelStepper({ value: set.level, exercise, onChange: (level) => onChange({ level }) });
+  }
+  if (Array.isArray(exercise.steps?.weights) && exercise.steps.weights.length) {
+    return weightListStepper({ value: set.weight, weights: exercise.steps.weights, unit: loadUnit(exercise), onChange: (weight) => onChange({ weight }) });
   }
   return numberStepper({
     value: set.weight,

@@ -28,6 +28,31 @@ export const DEFAULT_KG_STEPS = {
   assisted: { min: 0, max: 80, step: 5 },
 };
 
+// Gewichtsliste aus Text: „5, 9, 14; 18 23“ → [5, 9, 14, 18, 23] (sortiert, ohne Doppelte)
+export function parseWeightList(text) {
+  const values = String(text).split(/[\s,;]+/).map((part) => Number(part.replace(',', '.'))).filter((value) => Number.isFinite(value) && value >= 0);
+  return [...new Set(values)].sort((a, b) => a - b);
+}
+
+// Gewichtsliste aus Muster: Start 5, Sprünge [4, 5] abwechselnd, bis 50 → 5, 9, 14, 18, 23, …
+export function generateWeightList(start, increments, max) {
+  const steps = increments.filter((value) => value > 0);
+  if (start == null || max == null || !steps.length || max < start) return [];
+  const list = [start];
+  for (let i = 0; list.length < 200; i++) {
+    const next = Math.round((list.at(-1) + steps[i % steps.length]) * 100) / 100;
+    if (next > max + 1e-9) break;
+    list.push(next);
+  }
+  return list;
+}
+
+// Kleinster Abstand einer Gewichtsliste (als Schritt für ältere Stellen, die einen Schritt erwarten)
+export function smallestGap(list) {
+  const gaps = list.slice(1).map((value, i) => Math.round((value - list[i]) * 100) / 100);
+  return gaps.length ? Math.min(...gaps) : null;
+}
+
 // Werden Stufen statt kg erfasst?
 export function usesLevels(exercise) {
   return exercise.type === 'band' || exercise.type === 'level' || (exercise.type === 'assisted' && Array.isArray(exercise.steps?.levels));
@@ -101,17 +126,22 @@ export function variantLabel(exercise, variantId) {
   return variantsOf(exercise).find((variant) => variant.id === (variantId ?? null))?.name ?? '';
 }
 
-// Übung mit den Werten der gewählten Variante. Eine Variante kann eine eigene Erfassung haben
-// (Typ und Stufen, z. B. Klimmzugmaschine einmal in kg, einmal in Stufen) oder nur einen eigenen Schritt.
+// Übung mit den Werten der gewählten Variante. Eine Variante hat eigenes Foto, eigene Einstellungen
+// am Gerät, eigene Wiederholungsbereiche und optional eine eigene Erfassung (Typ und Gewichte/Stufen,
+// z. B. Klimmzugmaschine einmal in kg, einmal in Stufen). Was sie nicht festlegt, kommt von der Übung.
 export function withVariant(exercise, variantId) {
   const variant = (exercise.variants ?? []).find((v) => v.id === variantId);
   if (!variant) return exercise;
-  if (variant.type) {
-    return { ...exercise, location: variant.name, type: variant.type, steps: variant.steps ?? null };
-  }
+  const own = {
+    location: variant.name,
+    photo: variant.photo ?? exercise.photo,
+    setupNotes: 'setupNotes' in variant ? variant.setupNotes : exercise.setupNotes,
+    repRanges: variant.repRanges ?? exercise.repRanges,
+  };
+  if (variant.type) return { ...exercise, ...own, type: variant.type, steps: variant.steps ?? null };
   return {
     ...exercise,
-    location: variant.name,
+    ...own,
     steps: variant.step && exercise.steps?.step != null ? { ...exercise.steps, step: variant.step } : exercise.steps,
   };
 }
@@ -137,10 +167,13 @@ export async function mergeIntoVariant(source, target) {
   const variants = [...(target.variants ?? [])];
   const mapping = new Map();
 
-  // Jede neue Variante behält die Erfassung, mit der ihre Historie aufgezeichnet wurde
+  // Jede neue Variante behält Foto, Einstellungen und die Erfassung, mit der ihre Historie aufgezeichnet wurde
   const add = (name, recorded) => {
     const variant = { id: newId(), name: name || source.name };
-    if (!sameRecording(recorded, target)) {
+    if (recorded.photo) variant.photo = recorded.photo;
+    if (recorded.setupNotes) variant.setupNotes = recorded.setupNotes;
+    if (recorded.repRanges) variant.repRanges = recorded.repRanges;
+    if (!sameRecording(recorded, target) || Array.isArray(recorded.steps?.weights) !== Array.isArray(target.steps?.weights)) {
       variant.type = recorded.type;
       variant.steps = recorded.steps ?? null;
     } else if (recorded.steps?.step != null && recorded.steps.step !== target.steps?.step) {
@@ -156,7 +189,7 @@ export async function mergeIntoVariant(source, target) {
   for (const entry of entries) {
     await put('entries', { ...entry, exerciseId: target.id, variantId: mapping.get(entry.variantId ?? null) });
   }
-  const updated = { ...target, useVariants: true, variants, photo: target.photo ?? source.photo };
+  const updated = { ...target, useVariants: true, variants };
   await saveExercise(updated);
   await remove('exercises', source.id);
   return updated;

@@ -19,7 +19,7 @@ export function suggestionKey({ settings, exercise, entry, session, isFirstInGro
   return JSON.stringify({
     thresholds: THRESHOLD_KEYS.map((key) => readSetting(settings, key)),
     steps: withVariant(exercise, entry.variantId ?? null).steps,
-    repRanges: exercise.repRanges ?? null,
+    repRanges: withVariant(exercise, entry.variantId ?? null).repRanges ?? null,
     type: withVariant(exercise, entry.variantId ?? null).type,
     variant: entry.variantId ?? null,
     groupPosition: entry.groupPosition ?? 1,

@@ -22,6 +22,7 @@ import { getEntries, saveSession, deleteSession, addEntry, FEELINGS, ILLNESS } f
 import { getSets, saveSet, deleteSet, lastExecution, lastVariant, initialSets, orderSets, dropDepth, matchingLastSet, setsFromSuggestion } from '../models/sets.js';
 import { put, remove, newId } from '../db.js';
 import { compareToLast } from '../algorithm/compare.js';
+import { shiftLoad } from '../algorithm/loads.js';
 
 const NOTE_SAVE_DELAY = 400;
 const DEFAULT_KEY = '__standard';
@@ -515,12 +516,10 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     scrollToFocus();
   }
 
+  // Zwei echte Stufen leichter (Gewichtsliste, Assistenz = mehr Hilfe)
   function lighter(weight, exercise) {
     if (weight == null || usesLevelSteps(exercise)) return weight;
-    const step = exercise.steps?.step ?? 2.5;
-    // Assistenz: mehr Hilfe = leichter
-    if (exercise.type === 'assisted') return weight + 2 * step;
-    return Math.max(exercise.steps?.min ?? 0, Math.round((weight - 2 * step) * 100) / 100);
+    return shiftLoad({ weight }, exercise, -2, settings)?.weight ?? weight;
   }
 
   function lighterLevel(level, exercise) {
@@ -733,15 +732,36 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
   }
 
   function openEntryMenu(entry) {
-    const unit = units[unitIndexOf(entry)];
+    const index = unitIndexOf(entry);
+    const unit = units[index];
+    const label = unit.kind === 'single' ? '' : unit.kind === 'superset' ? ' (ganzes Superset)' : ' (ganzer Komplex)';
     openSheet({
       title: nameOf(entry),
       actions: [
+        index > 0 && { label: `Nach oben${label}`, onClick: () => { setTimeout(() => moveUnit(index, -1), 0); } },
+        index < units.length - 1 && { label: `Nach unten${label}`, onClick: () => { setTimeout(() => moveUnit(index, 1), 0); } },
         { label: 'Ersetzen', onClick: () => { setTimeout(() => startReplace(entry, unit), 0); } },
         { label: 'Übung bearbeiten', onClick: () => { setTimeout(() => editExercise(entry), 0); } },
         { label: 'Aus dem Training entfernen', variant: 'danger', onClick: () => { setTimeout(() => removeEntry(entry), 0); } },
-      ],
+      ].filter(Boolean),
     });
+  }
+
+  // Reihenfolge im Training ändern: die Einheit (Übung, Superset oder Komplex) wandert als Ganzes
+  async function moveUnit(index, delta) {
+    const target = index + delta;
+    if (target < 0 || target >= units.length) return;
+    const reordered = [...units];
+    [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+    let order = 0;
+    for (const unit of reordered) for (const entry of unit.entries) entry.order = ++order;
+    await normalizeEntries();
+    // Aufwärmsatz hängt an der ersten Übung je Muskelgruppe → noch offene Vorschläge neu rechnen
+    await prepareAll();
+    renderAll();
+    const moved = units[target];
+    requestAnimationFrame(() => list.querySelector(`[data-entry-id="${moved.entries[0].id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    toast(delta < 0 ? 'Nach oben verschoben' : 'Nach unten verschoben');
   }
 
   // Ersetzen, z. B. wenn ein Gerät besetzt ist. Abgehakte Sätze bleiben bei der alten Übung.
