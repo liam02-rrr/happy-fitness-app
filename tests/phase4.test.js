@@ -2,7 +2,8 @@
 import { feelFactor, hardSetCount, muscleShares, groupShares, volumeInWindow, volumeStatus, heatLevel, inWindow } from '../js/algorithm/volume.js';
 import { plateauStatus, plateauAction, plateauModifiers, similarExercises } from '../js/algorithm/plateau.js';
 import { estimateMinutes, targetMinutes, efficiency, shortenOptions, defaultScheme } from '../js/algorithm/duration.js';
-import { sortForSelection, backPlusSuggestion, mobilitySuggestions, timeModeModifiers } from '../js/algorithm/selection.js';
+import { sortForSelection, backPlusSuggestion, mobilitySuggestions, timeModeModifiers, sectionsByPattern, preselectIds, missingCorePatterns } from '../js/algorithm/selection.js';
+import { PATTERNS } from '../js/models/patterns.js';
 import { suggestExercise } from '../js/algorithm/progression.js';
 import { MUSCLES } from '../js/models/muscles.js';
 import { DEFAULT_SETTINGS as S } from '../js/models/settings.js';
@@ -16,6 +17,27 @@ const intenseSession = (weight, reps) => [set('warmup', weight / 2, 12), set('vo
 const execution = (date, weight, reps, extra = {}) => ({ date, sets: intenseSession(weight, reps), feeling: 'normal', illness: 'none', ...extra });
 
 export default {
+  // ---- Bewegungsmuster ----
+  'Auswahl: Abschnitte je Muster, Vorauswahl längste Pause, fehlende Grundmuster'(assert) {
+    const ex = (id, pattern, extra = {}) => ({ id, name: id, muscleGroup: 'back', category: 'strength', pattern, ...extra });
+    const list = [ex('lat', 'back_vertical'), ex('klimmzug', 'back_vertical'), ex('rudern', 'back_horizontal'), ex('shrugs', 'back_traps'), ex('alt', null), ex('falsch', 'chest_dips'), ex('neu', 'back_horizontal')];
+    const lastDone = new Map([['lat', '2026-12-01'], ['klimmzug', '2026-11-20'], ['rudern', '2026-11-28'], ['shrugs', '2026-11-01'], ['alt', '2026-10-01']]);
+    const sections = sectionsByPattern(list, 'back', PATTERNS, lastDone);
+    assert.deepEqual(sections.map((s) => s.pattern?.id ?? null), ['back_vertical', 'back_horizontal', 'back_traps', null]);
+    assert.deepEqual(sections[0].items.map((e) => e.id), ['klimmzug', 'lat']);
+    assert.deepEqual(sections[1].items.map((e) => e.id), ['rudern', 'neu']);
+    assert.deepEqual(sections[3].items.map((e) => e.id), ['alt', 'falsch']);
+    assert.deepEqual(preselectIds(sections), ['klimmzug', 'rudern']);
+    assert.deepEqual(missingCorePatterns(sections, ['lat']).map((p) => p.id), ['back_horizontal']);
+    assert.deepEqual(missingCorePatterns(sections, ['lat', 'neu']), []);
+    // Grundmuster ohne Übungen erscheinen leer, werden aber nicht als „fehlt“ gezählt
+    const calves = sectionsByPattern([], 'calves', PATTERNS, lastDone);
+    assert.equal(calves.length, 1);
+    assert.equal(calves[0].items.length, 0);
+    assert.deepEqual(preselectIds(calves), []);
+    assert.deepEqual(missingCorePatterns(calves, []), []);
+  },
+
   // ---- Volumen ----
   'Volumen: Anteile aus Spürgefühl (≥4 → 1, 2–3 → 0,5, 1 → 0)'(assert) {
     assert.equal(feelFactor(5), 1);

@@ -2,7 +2,7 @@
 import { h, icon } from './dom.js';
 import { icons } from './icons.js';
 import { openView } from './view.js';
-import { confirmSheet } from './sheet.js';
+import { confirmSheet, openSheet } from './sheet.js';
 import { toast } from './toast.js';
 import { segmented, pills, toggleRow, ratingDots, field, formSection } from './controls.js';
 import { resizePhoto, photoUrl } from './photo.js';
@@ -12,7 +12,8 @@ import {
   CATEGORIES, EXERCISE_TYPES, SETUP_TIMES, DEFAULT_KG_STEPS,
   newExercise, saveExercise, setArchived, deleteExercise, hasHistory, listExercises, displayName, mergeExercises,
 } from '../models/exercises.js';
-import { DEFAULT_SETTINGS } from '../models/settings.js';
+import { DEFAULT_SETTINGS, getSettings, updateSettings } from '../models/settings.js';
+import { patternsForGroup, newCustomPattern } from '../models/patterns.js';
 import { numberStepper } from './set-row.js';
 import { kgStepsField } from './steps-field.js';
 import { bodyMap } from './body-map.js';
@@ -126,6 +127,54 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
     renderSteps();
   });
   renderSteps();
+
+  // Bewegungsmuster passend zur Muskelgruppe (z. B. Rücken: Ziehen von oben / von vorne)
+  const patternBox = h('div', { class: 'stack-sm' });
+  let settingsCache = null;
+  const renderPatterns = async () => {
+    settingsCache ??= await getSettings();
+    const options = patternsForGroup(draft.muscleGroup, settingsCache);
+    if (draft.pattern && !options.some((pattern) => pattern.id === draft.pattern)) draft.pattern = null;
+    patternBox.replaceChildren(
+      h('div', { class: 'pills' },
+        options.map((pattern) => h('button', {
+          type: 'button',
+          class: `pill${pattern.id === draft.pattern ? ' is-active' : ''}`,
+          'aria-pressed': String(pattern.id === draft.pattern),
+          onclick: () => {
+            draft.pattern = draft.pattern === pattern.id ? null : pattern.id;
+            renderPatterns();
+          },
+        }, pattern.label)),
+        h('button', { type: 'button', class: 'pill pill-add', onclick: addCustomPattern }, icon(icons.plus), 'Eigenes')),
+      h('p', { class: 'hint' }, draft.pattern
+        ? 'Im Training wählst du je Muster eine Übung. Nochmal tippen hebt die Zuordnung auf.'
+        : 'Ohne Muster steht die Übung im Training unter „Ohne Muster“.'));
+  };
+  const addCustomPattern = () => {
+    const input = h('input', { class: 'field', type: 'text', placeholder: 'z. B. Pullover', autocapitalize: 'sentences' });
+    openSheet({
+      title: 'Eigenes Bewegungsmuster',
+      content: h('div', { class: 'form' }, input, h('p', { class: 'hint' }, 'Gilt für die Muskelgruppe, die oben gewählt ist.')),
+      actions: [{
+        label: 'Anlegen',
+        variant: 'primary',
+        onClick: async () => {
+          if (!input.value.trim()) {
+            toast('Bitte einen Namen eingeben.', { variant: 'danger' });
+            return false;
+          }
+          const pattern = newCustomPattern(draft.muscleGroup, input.value);
+          settingsCache = await updateSettings({ customPatterns: [...(settingsCache.customPatterns ?? []), pattern] });
+          draft.pattern = pattern.id;
+          renderPatterns();
+          return true;
+        },
+      }],
+    });
+    setTimeout(() => input.focus(), 300);
+  };
+  renderPatterns();
 
   // Spürgefühl (SPEC 6.4): Muskel auf der Körperkarte antippen, darunter Bewertung 1–5.
   // Die Liste aller Muskeln bleibt aufklappbar als Alternative.
@@ -368,7 +417,10 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
         draft.muscleGroup = group;
         selectedMuscle = null;
         renderFeel();
-      })
+        renderPatterns();
+      }),
+      h('p', { class: 'form-label' }, 'Bewegungsmuster'),
+      patternBox
     ),
     formSection('Erfassung',
       typePills,

@@ -55,3 +55,38 @@ export function timeModeModifiers(timeMode, { isFirstOverall = false } = {}) {
   if (timeMode === 'long' && isFirstOverall) return { intenseDelta: 1, label: 'lang: +1 Intensivsatz' };
   return null;
 }
+
+/**
+ * Übungen einer Muskelgruppe nach Bewegungsmuster gliedern (Reihenfolge wie in patterns).
+ * Grundmuster (core) erscheinen auch ohne Übungen (dann items leer); andere nur mit Übungen.
+ * Übungen ohne (passendes) Muster landen im letzten Abschnitt mit pattern = null.
+ * Innerhalb eines Musters: sortForSelection (längste Pause bzw. effizienteste zuerst, nie gemachte danach).
+ */
+export function sectionsByPattern(exercises, group, patterns, lastDone, options = {}) {
+  const own = patterns.filter((pattern) => pattern.group === group);
+  const known = new Set(own.map((pattern) => pattern.id));
+  const inGroup = exercises.filter((e) => e.muscleGroup === group);
+  const sorted = (list) => {
+    const { done, fresh } = sortForSelection(list, lastDone, options);
+    return [...done, ...fresh];
+  };
+  const sections = own
+    .map((pattern) => ({ pattern, items: sorted(inGroup.filter((e) => e.pattern === pattern.id)) }))
+    .filter((section) => section.pattern.core || section.items.length);
+  const loose = inGroup.filter((e) => !known.has(e.pattern));
+  if (loose.length) sections.push({ pattern: null, items: sorted(loose) });
+  return sections;
+}
+
+// Vorauswahl: je Grundmuster mit Übungen die erste (längste Pause bzw. effizienteste)
+export function preselectIds(sections) {
+  return sections.filter((section) => section.pattern?.core && section.items.length).map((section) => section.items[0].id);
+}
+
+// Grundmuster, aus denen noch nichts gewählt ist (nur solche mit Übungen)
+export function missingCorePatterns(sections, selectedIds) {
+  const selected = new Set(selectedIds);
+  return sections
+    .filter((section) => section.pattern?.core && section.items.length && !section.items.some((e) => selected.has(e.id)))
+    .map((section) => section.pattern);
+}

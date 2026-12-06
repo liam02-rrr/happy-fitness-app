@@ -11,6 +11,7 @@ import { lineChart, barChart } from './charts.js';
 import { setSummary, typeBadge } from './set-row.js';
 import { openExerciseEditor } from './exercise-editor.js';
 import { groupLabel, MUSCLES } from '../models/muscles.js';
+import { patternOf } from '../models/patterns.js';
 import { loadAnalytics, exerciseSeries } from '../models/analytics.js';
 import { plateauAction, similarExercises } from '../algorithm/plateau.js';
 import { muscleShares } from '../algorithm/volume.js';
@@ -99,6 +100,7 @@ export async function openExerciseDetail(exercise, { onChanged } = {}) {
       h('span', { class: 'history-date' }, formatDate(execution.date)),
       h('span', { class: 'meta' }, [
         execution.entry.stationId ? analytics.stationById.get(execution.entry.stationId)?.name : null,
+        execution.entry.gripId ? analytics.stationById.get(execution.entry.gripId)?.name : null,
         execution.entry.groupType === 'superset' ? 'Superset' : execution.entry.groupType === 'complex' ? 'Komplex' : null,
       ].filter(Boolean).join(' · '))),
     h('div', { class: 'history-sets' }, execution.sets.map((set) => h('span', { class: `history-set${set.dropFrom ? ' is-drop' : ''}` },
@@ -118,7 +120,7 @@ export async function openExerciseDetail(exercise, { onChanged } = {}) {
         h('div', { class: 'tp-hero-top' }, h('span', { class: 'chip tp-badge' }, `${series.all.length} ${series.all.length === 1 ? 'Einheit' : 'Einheiten'}`), h('span')),
         h('div', { class: 'tp-hero-text' },
           h('h2', { class: 'tp-name' }, exercise.name),
-          h('p', { class: 'tp-meta' }, [exercise.useStations ? null : exercise.location, groupLabel(exercise.muscleGroup), exercise.backPlus ? 'Rücken-Plus' : null].filter(Boolean).join(' · ')))),
+          h('p', { class: 'tp-meta' }, [exercise.useStations ? null : exercise.location, groupLabel(exercise.muscleGroup), patternOf(exercise, analytics.settings)?.label, exercise.backPlus ? 'Rücken-Plus' : null].filter(Boolean).join(' · ')))),
       plateauCard(series.plateau, effective, analytics.exercises),
       groupCard({ title: 'Wo spürst du es?' },
         bodyMap({ levels }),

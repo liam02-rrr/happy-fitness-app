@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS = {
   colorTheme: 'sage',
   fontFamily: 'inter',
   lastBackupAt: null,
+  customPatterns: [],
 };
 
 // Gespeicherte Werte über die Standardwerte legen, damit neue Schlüssel automatisch da sind
@@ -57,7 +58,7 @@ export async function updateSettings(changes) {
 }
 
 // Werte, die keine Schwellenwerte sind und beim Zurücksetzen erhalten bleiben
-const KEEP_ON_RESET = ['colorTheme', 'fontFamily', 'lastBackupAt'];
+const KEEP_ON_RESET = ['colorTheme', 'fontFamily', 'lastBackupAt', 'customPatterns'];
 
 export async function resetSettings() {
   const current = await getSettings();
