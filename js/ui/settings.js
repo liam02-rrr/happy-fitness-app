@@ -7,7 +7,9 @@ import { todayISO, formatDate, formatDateTime, formatNumber, parseDecimal, daysS
 import { listBodyweight, addBodyweight, deleteBodyweight } from '../models/bodyweight.js';
 import { getSettings, updateSettings } from '../models/settings.js';
 import { THEMES, applyTheme } from '../theme.js';
-import { createBackupFile, shareBackupFile, readBackupFile, importBackup } from '../backup.js';
+import { createBackupFile, shareBackupFile, shareFile, readBackupFile, importBackup } from '../backup.js';
+import { buildCsv } from '../csv.js';
+import { loadAnalytics } from '../models/analytics.js';
 import { listInternalBackups } from '../db.js';
 import { openThresholds, countChanged, ALL_THRESHOLD_KEYS } from './thresholds.js';
 import { openNotesImport } from './notes-import-view.js';
@@ -200,9 +202,38 @@ function backupCard(settings, refresh) {
       exportButton,
       exportHint,
       h('button', { type: 'button', class: 'btn btn-secondary btn-block', onclick: () => fileInput.click() }, icon(icons.upload), 'Backup importieren'),
-      fileInput
+      fileInput,
+      csvButton()
     )
   );
+}
+
+// CSV-Export aller Sätze für Excel (kein Backup: lässt sich nicht wieder importieren)
+function csvButton() {
+  const button = h('button', { type: 'button', class: 'btn btn-ghost btn-block csv-export' }, icon(icons.download), 'Alle Sätze als CSV (Excel)');
+  let file = null;
+  button.addEventListener('click', async () => {
+    if (!file) {
+      button.disabled = true;
+      try {
+        const { executions, stationById } = await loadAnalytics();
+        file = new File([buildCsv(executions, stationById)], `overload-saetze-${todayISO()}.csv`, { type: 'text/csv' });
+        button.lastChild.textContent = `CSV sichern · ${formatBytes(file.size)}`;
+      } catch (error) {
+        console.error(error);
+        toast('CSV konnte nicht erstellt werden.', { variant: 'danger' });
+      }
+      button.disabled = false;
+      return;
+    }
+    try {
+      if (await shareFile(file)) toast('CSV gesichert', { variant: 'success' });
+    } catch (error) {
+      console.error(error);
+      toast('CSV konnte nicht gesichert werden.', { variant: 'danger' });
+    }
+  });
+  return button;
 }
 
 function showImportSheet(payload, counts, refresh) {

@@ -14,6 +14,7 @@ const APP_FILES = [
   './js/theme.js',
   './js/db.js',
   './js/backup.js',
+  './js/csv.js',
   './js/algorithm/compare.js',
   './js/algorithm/duration.js',
   './js/algorithm/plateau.js',

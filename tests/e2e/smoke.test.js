@@ -131,6 +131,13 @@ const { BASE, launch, ok, importNotes, goToExercise, finish } = require('./helpe
   const after = await dump();
   ok(JSON.stringify(before) === JSON.stringify(after) && after.photos >= 1, `Backup stellt alles inkl. Fotos wieder her ${JSON.stringify(after)}`);
 
+  // CSV-Export aller Sätze
+  await page.click('.csv-export');
+  await page.waitForSelector('.csv-export:has-text("CSV sichern")');
+  const [csvDownload] = await Promise.all([page.waitForEvent("download"), page.click(".csv-export")]);
+  const csvText = require('fs').readFileSync(await csvDownload.path(), "utf8");
+  ok(csvDownload.suggestedFilename().endsWith(".csv") && csvText.startsWith('\uFEFFDatum;Übung;') && csvText.split('\r\n').length > 10, 'CSV-Export mit allen Sätzen');
+
   // Schwellenwert ändern
   await page.click('.threshold-open');
   await page.waitForSelector('.threshold-row');

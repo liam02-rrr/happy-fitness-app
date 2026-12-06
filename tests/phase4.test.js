@@ -6,6 +6,7 @@ import { sortForSelection, backPlusSuggestion, mobilitySuggestions, timeModeModi
 import { suggestExercise } from '../js/algorithm/progression.js';
 import { MUSCLES } from '../js/models/muscles.js';
 import { DEFAULT_SETTINGS as S } from '../js/models/settings.js';
+import { buildCsv, CSV_COLUMNS } from '../js/csv.js';
 
 let id = 0;
 const set = (setType, weight, reps, extra = {}) => ({ id: `p${++id}`, setType, weight, reps, rir: 1, done: true, ...extra });
@@ -182,5 +183,18 @@ export default {
     assert.equal(mobilitySuggestions(list, ['shoulders'], 'short', new Map(), MUSCLES).length, 0);
     assert.equal(mobilitySuggestions(list, ['shoulders'], 'normal', new Map(), MUSCLES)[0].id, 'shoulder');
     assert.equal(mobilitySuggestions(list, ['shoulders'], 'long', new Map(), MUSCLES).length, 2);
+  },
+  // ---- CSV-Export ----
+  'CSV: Semikolon, Dezimalkomma, Drop markiert, Notiz mit Semikolon in Anführungszeichen'(assert) {
+    const csv = buildCsv([{
+      date: '2026-11-02',
+      base: { name: 'Latziehen', muscleGroup: 'back' },
+      entry: { stationId: 's1', groupType: 'superset', note: 'eng; tief' },
+      sets: [set('intense', 52.5, 8), { ...set('drop', 40, 6), dropFrom: 'x' }],
+    }], new Map([['s1', { name: 'Phoenix' }]]));
+    const lines = csv.replace('\uFEFF', '').trim().split('\r\n');
+    assert.equal(lines[0], CSV_COLUMNS.join(';'));
+    assert.equal(lines[1], '2026-11-02;Latziehen;Phoenix;Rücken;Superset;1;Intensiv;52,5;;;8;1;;"eng; tief"');
+    assert.equal(lines[2], '2026-11-02;Latziehen;Phoenix;Rücken;Superset;1;Drop;40;;;6;1;ja;');
   },
 };
