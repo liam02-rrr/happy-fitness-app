@@ -76,8 +76,9 @@ function suggestTime(last, exercise, settings, effects, count) {
  * @param readiness    { feeling, illness } des heutigen Trainings
  * @param isFirstInGroup  erste Übung dieser Muskelgruppe heute → Aufwärmsatz
  * @param bodyweightKg letzter Körpergewicht-Eintrag vor dem Training (für Körpergewichtstypen)
+ * @param modifiers    weitere Anpassungen [{ intenseDelta, rirBonus, label }] (Zeitmodus 7.10, Plateau-Stufe 7.7)
  */
-export function suggestExercise({ exercise, history, settings: baseSettings, sameContext = true, readiness = {}, isFirstInGroup = true, bodyweightKg = null }) {
+export function suggestExercise({ exercise, history, settings: baseSettings, sameContext = true, readiness = {}, isFirstInGroup = true, bodyweightKg = null, modifiers = [] }) {
   // Eigene Wiederholungsbereiche der Übung überschreiben die Standardwerte (SPEC 4.1 repRanges)
   const settings = {
     ...baseSettings,
@@ -88,8 +89,13 @@ export function suggestExercise({ exercise, history, settings: baseSettings, sam
   if (!last || mains(last.sets).length === 0) return null;
 
   const effects = readinessEffects(readiness, settings);
+  for (const modifier of modifiers.filter(Boolean)) {
+    effects.intenseDelta += modifier.intenseDelta ?? 0;
+    effects.rirBonus += modifier.rirBonus ?? 0;
+    if (modifier.label) effects.labels.push(modifier.label);
+  }
   const intenseCount = effects.noIntense ? 0
-    : Math.max(0, settings.intenseSets + effects.intenseDelta + effects.setsPerExerciseDelta);
+    : Math.max(effects.intenseDelta < 0 && settings.intenseSets > 0 ? 1 : 0, settings.intenseSets + effects.intenseDelta + effects.setsPerExerciseDelta);
   const intenseRir = settings.intenseRIR + effects.rirBonus;
   const volumeRir = settings.volumeRIR + effects.rirBonus;
   const notes = [];
