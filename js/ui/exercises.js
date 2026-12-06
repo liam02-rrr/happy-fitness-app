@@ -15,6 +15,8 @@ import { lastDoneByExercise } from '../models/sessions.js';
 import { EQUIPMENT_KINDS, listEquipment } from '../models/equipment.js';
 import { openEquipmentEditor, recordingSummary } from './equipment-editor.js';
 import { openSheet } from './sheet.js';
+import { getSettings } from '../models/settings.js';
+import { patternsForGroup, patternOf } from '../models/patterns.js';
 
 const ALL = 'all';
 
@@ -24,6 +26,7 @@ export function renderExercises(section) {
   let equipment = [];
   let lastDone = new Map();
   let trends = new Map();
+  let settings = null;
   const EQUIPMENT = 'equipment';
 
   const list = h('div', { class: 'exercise-list' });
@@ -113,6 +116,15 @@ export function renderExercises(section) {
     return el;
   }
 
+  // Für welche Übungen ein Gerät eingetragen ist (gleiche Namen wie „Phoenix“ unterscheiden)
+  function usedBy(item) {
+    const names = exercises
+      .filter((exercise) => !exercise.archived && ((item.kind === 'grip' ? exercise.gripIds : exercise.stationIds) ?? []).includes(item.id))
+      .map((exercise) => exercise.name)
+      .sort((a, b) => a.localeCompare(b, 'de'));
+    return names.length ? names.join(', ') : null;
+  }
+
   // Geräte-Sammlung: Stationen und Griffe
   function renderEquipment() {
     const query = state.query;
@@ -130,7 +142,7 @@ export function renderExercises(section) {
               h('span', { class: 'variant-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : item.name.charAt(0).toUpperCase()),
               h('span', { class: 'variant-text' },
                 h('span', { class: 'variant-name' }, item.name),
-                h('span', { class: 'variant-summary' }, [kind.id === 'station' ? recordingSummary(item) : null, item.archived ? 'archiviert' : null, item.setupNotes].filter(Boolean).join(' · '))),
+                h('span', { class: 'variant-summary' }, [usedBy(item), kind.id === 'station' ? recordingSummary(item) : null, item.archived ? 'archiviert' : null, item.setupNotes].filter(Boolean).join(' · '))),
               h('span', { class: 'variant-recording-action' }, '›'));
           })
           : h('p', { class: 'hint' }, `Noch keine ${kind.label}. ${kind.hint}.`));
@@ -163,7 +175,18 @@ export function renderExercises(section) {
       return a.name.localeCompare(b.name, 'de');
     });
 
-    list.replaceChildren(...(visible.length ? visible.map(card) : [emptyState()]));
+    // Mit Gruppenfilter: nach Bewegungsmuster gegliedert
+    if (visible.length && state.group !== ALL && state.category === 'strength' && settings) {
+      const sections = [...patternsForGroup(state.group, settings), { id: null, label: 'Ohne Muster' }].map((pattern) => {
+        const items = visible.filter((exercise) => (patternOf(exercise, settings)?.id ?? null) === pattern.id);
+        return items.length ? h('section', { class: 'pattern-section' },
+          h('div', { class: 'group-label' }, h('h2', { class: 'group-title' }, pattern.label), h('span', { class: 'group-meta' }, String(items.length))),
+          h('div', { class: 'exercise-list' }, items.map(card))) : null;
+      }).filter(Boolean);
+      list.replaceChildren(...sections);
+    } else {
+      list.replaceChildren(...(visible.length ? visible.map(card) : [emptyState()]));
+    }
     archivedToggle.hidden = archivedCount === 0;
     archivedToggle.textContent = state.showArchived ? 'Archivierte ausblenden' : `Archivierte anzeigen (${archivedCount})`;
   }
@@ -178,7 +201,7 @@ export function renderExercises(section) {
   }
 
   async function refresh() {
-    [exercises, lastDone, equipment] = await Promise.all([listExercises(), lastDoneByExercise(), listEquipment()]);
+    [exercises, lastDone, equipment, settings] = await Promise.all([listExercises(), lastDoneByExercise(), listEquipment(), getSettings()]);
     renderList();
     // Trends danach nachladen, damit die Liste sofort da ist
     const analytics = await loadAnalytics();

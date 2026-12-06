@@ -29,6 +29,9 @@
       equal(actual, expected) {
         if (actual !== expected) throw new Error(`erwartet ${JSON.stringify(expected)}, erhalten ${JSON.stringify(actual)}`);
       },
+      deepEqual(actual, expected) {
+        if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`erwartet ${JSON.stringify(expected)}, erhalten ${JSON.stringify(actual)}`);
+      },
       ok(value, message = 'Bedingung nicht erfüllt') {
         if (!value) throw new Error(message);
       },

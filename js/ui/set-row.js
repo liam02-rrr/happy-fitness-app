@@ -111,14 +111,20 @@ export function repsStepper(reps, onChange, label = 'Wiederholungen', unilateral
   return numberStepper({ value: reps, step: 1, unit: unilateral ? 'Wdh./S.' : 'Wdh.', label, decimals: false, onChange });
 }
 
-// Kurztext eines Satzes, z. B. „40 kg × 8“ oder „S4 × 6“
+// Kurztext eines Satzes, z. B. „40 kg × 8“, „S4 × 6“ oder beim Halten „12 kg · 30 s“
 export function setSummary(set, exercise, repsText = set.reps) {
   if (exercise.type === 'time') return set.seconds != null ? `${set.seconds} s` : '–';
   let load;
   if (usesLevelSteps(exercise)) load = set.level != null ? `${exercise.type === 'band' ? 'Band' : 'Stufe'} ${set.level}` : '–';
   else if (exercise.type === 'bodyweight') load = set.weight ? `KG + ${formatNumber(set.weight)} kg` : 'KG';
   else load = set.weight != null ? `${formatNumber(set.weight)} ${loadUnit(exercise)}` : '–';
+  if (set.hold) return `${load} · ${set.seconds ?? '–'} s`;
   return `${load} × ${repsText ?? '–'}`;
+}
+
+// Sekunden für Halten-Sätze
+export function secondsStepper(seconds, settings, onChange) {
+  return numberStepper({ value: seconds, step: settings.timeStep, min: 0, unit: 's', label: 'Sekunden halten', decimals: false, onChange });
 }
 
 export function typeBadge(set, onCycle) {

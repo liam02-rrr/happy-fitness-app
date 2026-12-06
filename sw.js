@@ -1,6 +1,6 @@
 // Service Worker: speichert alle App-Dateien im Gerät, damit die App offline startet.
 // Bei jedem Release CACHE_VERSION erhöhen und neue Dateien in APP_FILES eintragen.
-const CACHE_VERSION = 'overload-v18';
+const CACHE_VERSION = 'overload-v19';
 
 // index.html fehlt absichtlich: Cloudflare leitet /index.html auf / um, und eine
 // umgeleitete Antwort darf der Service Worker nicht als Seite ausliefern.
@@ -25,6 +25,7 @@ const APP_FILES = [
   './js/algorithm/selection.js',
   './js/algorithm/volume.js',
   './js/algorithm/e1rm.js',
+  './js/algorithm/holds.js',
   './js/algorithm/jumps.js',
   './js/algorithm/loads.js',
   './js/algorithm/progression.js',
@@ -37,6 +38,7 @@ const APP_FILES = [
   './js/models/exercises.js',
   './js/models/migrations.js',
   './js/models/muscles.js',
+  './js/models/patterns.js',
   './js/models/sessions.js',
   './js/models/sets.js',
   './js/models/suggestions.js',

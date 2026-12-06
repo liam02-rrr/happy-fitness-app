@@ -3,7 +3,7 @@
 import { SET_TYPES } from './models/sets.js';
 import { groupLabel } from './models/muscles.js';
 
-export const CSV_COLUMNS = ['Datum', 'Übung', 'Station', 'Muskelgruppe', 'Gruppe', 'Satz', 'Satztyp', 'Gewicht (kg)', 'Stufe', 'Sekunden', 'Wdh.', 'RIR', 'Drop', 'Notiz'];
+export const CSV_COLUMNS = ['Datum', 'Übung', 'Station', 'Griff', 'Muskelgruppe', 'Gruppe', 'Satz', 'Satztyp', 'Gewicht (kg)', 'Stufe', 'Sekunden', 'Wdh.', 'RIR', 'Drop', 'Halten', 'Notiz'];
 
 const GROUP_LABELS = { superset: 'Superset', complex: 'Komplex' };
 
@@ -16,7 +16,7 @@ function cell(value) {
 
 /**
  * Reine Funktion: Zeilen aus den Ausführungen (wie loadAnalytics().executions, zeitlich aufsteigend).
- * @param stationById Map id → Station (für den Namen)
+ * @param stationById Map id → Station bzw. Griff (für den Namen)
  */
 export function buildCsv(executions, stationById = new Map()) {
   const rows = [CSV_COLUMNS];
@@ -28,6 +28,7 @@ export function buildCsv(executions, stationById = new Map()) {
         date,
         base.name,
         entry.stationId ? stationById.get(entry.stationId)?.name ?? '' : '',
+        entry.gripId ? stationById.get(entry.gripId)?.name ?? '' : '',
         groupLabel(base.muscleGroup),
         GROUP_LABELS[entry.groupType] ?? '',
         mainNumber,
@@ -38,6 +39,7 @@ export function buildCsv(executions, stationById = new Map()) {
         set.reps ?? '',
         set.rir ?? '',
         set.dropFrom ? 'ja' : '',
+        set.hold ? 'ja' : '',
         mainNumber === 1 && !set.dropFrom ? entry.note ?? '' : '',
       ]);
     }

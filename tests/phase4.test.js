@@ -2,7 +2,10 @@
 import { feelFactor, hardSetCount, muscleShares, groupShares, volumeInWindow, volumeStatus, heatLevel, inWindow } from '../js/algorithm/volume.js';
 import { plateauStatus, plateauAction, plateauModifiers, similarExercises } from '../js/algorithm/plateau.js';
 import { estimateMinutes, targetMinutes, efficiency, shortenOptions, defaultScheme } from '../js/algorithm/duration.js';
-import { sortForSelection, backPlusSuggestion, mobilitySuggestions, timeModeModifiers } from '../js/algorithm/selection.js';
+import { sortForSelection, backPlusSuggestion, mobilitySuggestions, timeModeModifiers, sectionsByPattern, preselectIds, missingCorePatterns } from '../js/algorithm/selection.js';
+import { PATTERNS } from '../js/models/patterns.js';
+import { byGrip } from '../js/models/sets.js';
+import { holdSuggestion, mergeHolds } from '../js/algorithm/holds.js';
 import { suggestExercise } from '../js/algorithm/progression.js';
 import { MUSCLES } from '../js/models/muscles.js';
 import { DEFAULT_SETTINGS as S } from '../js/models/settings.js';
@@ -16,6 +19,52 @@ const intenseSession = (weight, reps) => [set('warmup', weight / 2, 12), set('vo
 const execution = (date, weight, reps, extra = {}) => ({ date, sets: intenseSession(weight, reps), feeling: 'normal', illness: 'none', ...extra });
 
 export default {
+  'Halten: gleiche Last, Ziel längste Zeit, + Zeitschritt wenn alle erreicht; ersetzt Intensivsätze'(assert) {
+    const hold = (weight, seconds) => set('intense', weight, null, { hold: true, seconds });
+    assert.equal(holdSuggestion([set('intense', 10, 12)], S), null);
+    const up = holdSuggestion([set('volume', 10, 12), hold(12, 30)], S);
+    assert.equal(up.seconds, 30 + S.timeStep);
+    assert.equal(up.raised, true);
+    assert.equal(up.sets[0].load.weight, 12);
+    assert.equal(up.sets[0].hold, true);
+    const same = holdSuggestion([hold(12, 30), hold(12, 25)], S);
+    assert.equal(same.seconds, 30);
+    assert.equal(same.raised, false);
+    const planned = [{ setType: 'warmup' }, { setType: 'volume' }, { setType: 'intense' }, { setType: 'intense' }, { setType: 'intense' }];
+    assert.deepEqual(mergeHolds(planned, up).map((s) => (s.hold ? 'H' : s.setType[0])), ['w', 'v', 'i', 'i', 'H']);
+    assert.deepEqual(mergeHolds([{ setType: 'intense' }], same).map((s) => (s.hold ? 'H' : s.setType[0])), ['i', 'H', 'H']);
+  },
+
+  'Historie: Griff trennt, Rückfall auf anderen Griff markiert'(assert) {
+    const entries = [{ id: 'a', gripId: 'eng' }, { id: 'b', gripId: 'breit' }, { id: 'c', gripId: null }];
+    assert.deepEqual(byGrip(entries, 'breit'), { list: [entries[1]], otherGrip: false });
+    assert.deepEqual(byGrip(entries, null), { list: [entries[2]], otherGrip: false });
+    assert.deepEqual(byGrip(entries, 'seil'), { list: entries, otherGrip: true });
+    assert.deepEqual(byGrip(entries, undefined), { list: entries, otherGrip: false });
+    assert.deepEqual(byGrip([], 'seil'), { list: [], otherGrip: false });
+  },
+
+  // ---- Bewegungsmuster ----
+  'Auswahl: Abschnitte je Muster, Vorauswahl längste Pause, fehlende Grundmuster'(assert) {
+    const ex = (id, pattern, extra = {}) => ({ id, name: id, muscleGroup: 'back', category: 'strength', pattern, ...extra });
+    const list = [ex('lat', 'back_vertical'), ex('klimmzug', 'back_vertical'), ex('rudern', 'back_horizontal'), ex('shrugs', 'back_traps'), ex('alt', null), ex('falsch', 'chest_dips'), ex('neu', 'back_horizontal')];
+    const lastDone = new Map([['lat', '2026-12-01'], ['klimmzug', '2026-11-20'], ['rudern', '2026-11-28'], ['shrugs', '2026-11-01'], ['alt', '2026-10-01']]);
+    const sections = sectionsByPattern(list, 'back', PATTERNS, lastDone);
+    assert.deepEqual(sections.map((s) => s.pattern?.id ?? null), ['back_vertical', 'back_horizontal', 'back_traps', null]);
+    assert.deepEqual(sections[0].items.map((e) => e.id), ['klimmzug', 'lat']);
+    assert.deepEqual(sections[1].items.map((e) => e.id), ['rudern', 'neu']);
+    assert.deepEqual(sections[3].items.map((e) => e.id), ['alt', 'falsch']);
+    assert.deepEqual(preselectIds(sections), ['klimmzug', 'rudern']);
+    assert.deepEqual(missingCorePatterns(sections, ['lat']).map((p) => p.id), ['back_horizontal']);
+    assert.deepEqual(missingCorePatterns(sections, ['lat', 'neu']), []);
+    // Grundmuster ohne Übungen erscheinen leer, werden aber nicht als „fehlt“ gezählt
+    const calves = sectionsByPattern([], 'calves', PATTERNS, lastDone);
+    assert.equal(calves.length, 1);
+    assert.equal(calves[0].items.length, 0);
+    assert.deepEqual(preselectIds(calves), []);
+    assert.deepEqual(missingCorePatterns(calves, []), []);
+  },
+
   // ---- Volumen ----
   'Volumen: Anteile aus Spürgefühl (≥4 → 1, 2–3 → 0,5, 1 → 0)'(assert) {
     assert.equal(feelFactor(5), 1);
@@ -189,12 +238,13 @@ export default {
     const csv = buildCsv([{
       date: '2026-11-02',
       base: { name: 'Latziehen', muscleGroup: 'back' },
-      entry: { stationId: 's1', groupType: 'superset', note: 'eng; tief' },
-      sets: [set('intense', 52.5, 8), { ...set('drop', 40, 6), dropFrom: 'x' }],
-    }], new Map([['s1', { name: 'Phoenix' }]]));
+      entry: { stationId: 's1', gripId: 'g1', groupType: 'superset', note: 'eng; tief' },
+      sets: [set('intense', 52.5, 8), { ...set('drop', 40, 6), dropFrom: 'x' }, set('intense', 50, null, { hold: true, seconds: 30 })],
+    }], new Map([['s1', { name: 'Phoenix' }], ['g1', { name: 'Breit' }]]));
     const lines = csv.replace('\uFEFF', '').trim().split('\r\n');
     assert.equal(lines[0], CSV_COLUMNS.join(';'));
-    assert.equal(lines[1], '2026-11-02;Latziehen;Phoenix;Rücken;Superset;1;Intensiv;52,5;;;8;1;;"eng; tief"');
-    assert.equal(lines[2], '2026-11-02;Latziehen;Phoenix;Rücken;Superset;1;Drop;40;;;6;1;ja;');
+    assert.equal(lines[1], '2026-11-02;Latziehen;Phoenix;Breit;Rücken;Superset;1;Intensiv;52,5;;;8;1;;;"eng; tief"');
+    assert.equal(lines[2], '2026-11-02;Latziehen;Phoenix;Breit;Rücken;Superset;1;Drop;40;;;6;1;ja;;');
+    assert.equal(lines[3], '2026-11-02;Latziehen;Phoenix;Breit;Rücken;Superset;2;Intensiv;50;;30;;1;;ja;');
   },
 };

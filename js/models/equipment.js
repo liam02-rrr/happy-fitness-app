@@ -73,9 +73,12 @@ export async function lastChoice(exerciseId) {
   const latest = entries
     .filter((entry) => dates.has(entry.sessionId))
     .sort((a, b) => dates.get(b.sessionId).localeCompare(dates.get(a.sessionId)));
+  // Griff: der zuletzt an dieser Station genutzte (Griff und Station gehören zusammen)
+  const stationId = latest.find((entry) => entry.stationId)?.stationId ?? null;
+  const sameStation = latest.filter((entry) => (entry.stationId ?? null) === stationId);
   return {
-    stationId: latest.find((entry) => entry.stationId)?.stationId ?? null,
-    gripId: latest.find((entry) => entry.gripId)?.gripId ?? null,
+    stationId,
+    gripId: (sameStation.length ? sameStation : latest)[0]?.gripId ?? null,
   };
 }
 

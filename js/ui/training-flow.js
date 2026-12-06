@@ -13,7 +13,8 @@ import { listExercises, displayName } from '../models/exercises.js';
 import { TIME_MODES, FEELINGS, ILLNESS, GROUP_TYPES, startSession, lastDoneByExercise } from '../models/sessions.js';
 import { getSettings } from '../models/settings.js';
 import { suggestionFor, plateauSteps } from '../models/suggestions.js';
-import { sortForSelection, backPlusSuggestion, mobilitySuggestions } from '../algorithm/selection.js';
+import { sortForSelection, backPlusSuggestion, mobilitySuggestions, sectionsByPattern, preselectIds, missingCorePatterns } from '../algorithm/selection.js';
+import { allPatterns } from '../models/patterns.js';
 import { efficiency, estimateMinutes, targetMinutes, defaultScheme, shortenOptions } from '../algorithm/duration.js';
 import { plateauAction } from '../algorithm/plateau.js';
 import { listEquipment, lastChoice, optionsFor } from '../models/equipment.js';
@@ -26,6 +27,9 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
   // Plan als Blöcke: einzelne Übung oder Gruppe (Superset/Komplex)
   let blocks = [];
   let step = 1;
+  // Vorauswahl je Bewegungsmuster: nur einmal je Gruppen-Kombination; angetippte Vorauswahl wird getauscht
+  let preselectedFor = null;
+  let autoPicked = new Set();
 
   const body = h('div', { class: 'form' });
   const footer = h('div', {});
@@ -91,6 +95,42 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
     const mobility = mobilitySuggestions(active, setup.muscleGroups, setup.timeMode, lastDone, MUSCLES);
     const suggested = [backPlus, ...mobility].filter(Boolean);
 
+    // Bewegungsmuster: sobald in den gewählten Gruppen eine Übung ein Muster hat
+    const patterns = allPatterns(settings);
+    const sortOptions = { timeMode: setup.timeMode, efficiencyOf: (exercise) => efficiency(exercise, MUSCLES, settings) };
+    const usePatterns = inGroups.some((e) => patterns.some((p) => p.id === e.pattern && p.group === e.muscleGroup));
+    const groupSections = usePatterns
+      ? setup.muscleGroups.map((group) => ({ group, sections: sectionsByPattern(inGroups, group, patterns, lastDone, sortOptions) }))
+      : [];
+    const groupsKey = setup.muscleGroups.join(',');
+    if (usePatterns && blocks.length === 0 && preselectedFor !== groupsKey) {
+      const ids = groupSections.flatMap(({ sections }) => preselectIds(sections));
+      blocks = ids.map((id) => ({ type: 'single', exerciseIds: [id] }));
+      autoPicked = new Set(ids);
+      preselectedFor = groupsKey;
+    }
+    const sectionOf = new Map(groupSections.flatMap(({ sections }) => sections.map((section) => section.items.map((e) => [e.id, section])).flat()));
+    const statusEls = new Map();
+    const missingHint = h('p', { class: 'pattern-missing-summary' });
+
+    const refreshPatternStatus = () => {
+      if (!usePatterns) return;
+      const ids = selectedIds();
+      const lines = [];
+      for (const { group, sections } of groupSections) {
+        const missing = missingCorePatterns(sections, ids);
+        const el = statusEls.get(group);
+        if (el) {
+          const empty = sections.every((section) => !section.items.length);
+          el.textContent = empty ? 'noch keine Übung' : missing.length ? `${missing.map((p) => p.label).join(', ')} fehlt noch` : 'Grundmuster komplett';
+          el.classList.toggle('is-missing', missing.length > 0);
+        }
+        if (missing.length) lines.push(`${groupLabel(group)}: ${missing.map((p) => p.label).join(', ')} fehlt noch`);
+      }
+      missingHint.textContent = lines.join(' · ');
+      missingHint.hidden = lines.length === 0;
+    };
+
     const cards = new Map();
     const refreshBadges = () => {
       const ids = selectedIds();
@@ -98,13 +138,25 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
         const position = ids.indexOf(id);
         card.classList.toggle('is-selected', position >= 0);
         card.querySelector('.pick-badge').textContent = position >= 0 ? String(position + 1) : '';
+        card.classList.toggle('is-auto', autoPicked.has(id) && position >= 0);
       }
       updateFooter();
+      refreshPatternStatus();
     };
 
     const toggle = (id) => {
-      if (selectedIds().includes(id)) removeExercise(id);
-      else blocks.push({ type: 'single', exerciseIds: [id] });
+      const section = sectionOf.get(id);
+      const swapFor = section?.items.find((e) => e.id !== id && autoPicked.has(e.id) && selectedIds().includes(e.id));
+      if (selectedIds().includes(id)) {
+        removeExercise(id);
+      } else if (swapFor) {
+        // Vorauswahl im selben Muster tauschen, Position im Plan bleibt
+        blocks = blocks.map((block) => ({ ...block, exerciseIds: block.exerciseIds.map((other) => (other === swapFor.id ? id : other)) }));
+        autoPicked.delete(swapFor.id);
+      } else {
+        blocks.push({ type: 'single', exerciseIds: [id] });
+      }
+      autoPicked.delete(id);
       refreshBadges();
     };
 
@@ -123,7 +175,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
         !url && h('span', { class: 'exercise-card-initial', 'aria-hidden': 'true' }, exercise.name.charAt(0).toUpperCase()),
         h('span', { class: 'exercise-card-text' },
           h('span', { class: 'pick-name' }, exercise.name),
-          h('span', { class: 'exercise-card-meta' }, [exercise.location, last ? daysAgoLabel(last) : null].filter(Boolean).join(' · '))
+          h('span', { class: 'exercise-card-meta' }, [exercise.location, last ? daysAgoLabel(last) : 'neu'].filter(Boolean).join(' · '))
         )
       );
       cards.set(exercise.id, card);
@@ -137,8 +189,24 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
         h('p', { class: 'card-title' }, 'Keine Übungen in diesen Gruppen'),
         h('p', { class: 'card-text' }, 'Lege sie im Tab „Übungen“ an oder wähle unten aus weiteren Übungen.')));
     }
-    if (done.length) parts.push(formSection(setup.timeMode === 'short' ? 'Effizienteste zuerst' : 'Längste Pause zuerst', grid(done)));
-    if (fresh.length) parts.push(formSection('Neu', grid(fresh)));
+    if (usePatterns) {
+      footer.replaceChildren(missingHint, countButton);
+      parts.push(h('p', { class: 'hint' }, `Je Grundmuster ist die Übung mit ${setup.timeMode === 'short' ? 'der besten Effizienz' : 'der längsten Pause'} vorausgewählt. Antippen tauscht die Vorauswahl.`));
+      for (const { group, sections } of groupSections) {
+        const status = h('span', { class: 'pattern-status' });
+        statusEls.set(group, status);
+        parts.push(h('section', { class: 'pattern-group' },
+          h('div', { class: 'group-label' }, h('h2', { class: 'group-title' }, groupLabel(group)), status),
+          sections.map((section) => h('div', { class: 'pattern-pick' },
+            h('p', { class: 'pattern-pick-title' }, section.pattern?.label ?? 'Ohne Muster'),
+            section.items.length
+              ? grid(section.items)
+              : h('p', { class: 'pattern-empty' }, 'Noch keine Übung – im Tab „Übungen“ einem Muster zuordnen')))));
+      }
+    } else {
+      if (done.length) parts.push(formSection(setup.timeMode === 'short' ? 'Effizienteste zuerst' : 'Längste Pause zuerst', grid(done)));
+      if (fresh.length) parts.push(formSection('Neu', grid(fresh)));
+    }
     if (suggested.length) {
       parts.push(formSection('Vorschläge', h('div', {},
         h('p', { class: 'hint' }, [backPlus && 'Rücken-Plus: der Rücken bekommt immer etwas ab', mobility.length && 'Mobility passend zu deinen Gruppen'].filter(Boolean).join(' · ')),
@@ -280,7 +348,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
         : [];
       const pct = Math.min(100, (minutes / Math.max(target, minutes)) * 100);
       durationBox.classList.toggle('is-over', over);
-      durationBox.replaceChildren(
+      durationBox.replaceChildren(...[
         h('div', { class: 'duration-head' },
           h('span', { class: 'duration-value num' }, `≈ ${minutes}`, h('small', {}, ' min')),
           h('span', { class: 'meta' }, `Ziel ${target} min`)),
@@ -290,7 +358,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
           type: 'button',
           class: 'duration-option',
           onclick: () => applyShortening(option.key),
-        }, h('span', {}, option.label), h('span', { class: 'meta num' }, `≈ ${option.minutes} min`)))));
+        }, h('span', {}, option.label), h('span', { class: 'meta num' }, `≈ ${option.minutes} min`))))].filter(Boolean));
     }
 
     function applyShortening(key) {
@@ -325,18 +393,21 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
           seenGroups.add(exercise.muscleGroup);
           const grouped = block.type !== 'single' && block.exerciseIds.length > 1;
           // Zuletzt genutzte Station (falls noch verfügbar) wie im Training
-          const choice = exercise.useStations ? await lastChoice(id) : { stationId: null };
+          const choice = exercise.useStations || exercise.useGrips ? await lastChoice(id) : { stationId: null, gripId: null };
           const options = optionsFor(exercise, equipment, 'station');
           const stationId = options.some((item) => item.id === choice.stationId) ? choice.stationId : options.length === 1 ? options[0].id : null;
           const station = equipment.find((item) => item.id === stationId) ?? null;
-          const entry = { exerciseId: id, groupPosition: grouped ? position + 1 : 1, stationId };
+          const gripOptions = optionsFor(exercise, equipment, 'grip');
+          const gripId = exercise.useGrips && gripOptions.some((item) => item.id === choice.gripId) ? choice.gripId : null;
+          const entry = { exerciseId: id, groupPosition: grouped ? position + 1 : 1, stationId, gripId };
           const plateauStep = plateauByExercise.get(id) ?? 0;
           const suggestion = await suggestionFor({ exercise, entry, session: sessionLike, settings, isFirstInGroup, station, isFirstOverall: firstOverall, plateauStep });
           firstOverall = false;
           if (run !== reasonRun) return;
           const el = list.querySelector(`[data-reason-for="${id}"]`);
           if (!el) continue;
-          const variant = station?.name ?? (exercise.useStations ? 'Station wählen' : '');
+          const grip = equipment.find((item) => item.id === gripId);
+          const variant = [station?.name ?? (exercise.useStations ? 'Station wählen' : ''), grip?.name].filter(Boolean).join(' · ');
           const plateauHint = plateauStep === 2 ? `Plateau: ${plateauAction(2).label}` : null;
           el.textContent = [variant, suggestion ? suggestion.reason : 'Noch keine Werte – erstes Mal', plateauHint].filter(Boolean).join(' · ');
           el.classList.toggle('is-uncertain', Boolean(suggestion?.uncertain));

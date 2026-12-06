@@ -8,6 +8,7 @@ import { SETTINGS_SCHEMA, readSetting } from './settings.js';
 import { loadAnalytics, exerciseSeries } from './analytics.js';
 import { timeModeModifiers } from '../algorithm/selection.js';
 import { plateauModifiers } from '../algorithm/plateau.js';
+import { isHold, holdSuggestion, mergeHolds } from '../algorithm/holds.js';
 
 const THRESHOLD_KEYS = SETTINGS_SCHEMA.flatMap((group) => group.items.map((item) => item.key));
 
@@ -26,6 +27,7 @@ export function suggestionKey({ settings, exercise, entry, session, isFirstInGro
     repRanges: effective.repRanges ?? null,
     type: effective.type,
     station: entry.stationId ?? null,
+    grip: entry.gripId ?? null,
     groupPosition: entry.groupPosition ?? 1,
     feeling: session.feeling,
     illness: session.illness,
@@ -55,17 +57,29 @@ export function isFirstOverall(entry, entries) {
 }
 
 export async function suggestionFor({ exercise, entry, session, settings, isFirstInGroup, station = null, isFirstOverall: firstOverall = false, plateauStep = 0 }) {
-  const executions = await executionHistory(exercise.id, entry.groupPosition, session, entry.stationId ?? null);
+  const executions = await executionHistory(exercise.id, entry.groupPosition, session, entry.stationId ?? null, 6, exercise.useGrips ? (entry.gripId ?? null) : undefined);
   if (!executions.length) return null;
-  const result = suggestExercise({
+  // Wiederholungs-Sätze laufen durch den Algorithmus, Halten-Sätze werden danach ergänzt
+  const history = executions
+    .map((execution) => ({ sets: execution.sets.filter((set) => !isHold(set)), suggestion: execution.entry.suggestion }))
+    .filter((item) => item.sets.length);
+  const holds = holdSuggestion(executions[0].sets, settings);
+  let result = history.length ? suggestExercise({
     exercise: withStation(exercise, station),
-    history: executions.map((execution) => ({ sets: execution.sets, suggestion: execution.entry.suggestion })),
+    history,
     settings,
     sameContext: executions[0].sameContext,
     readiness: { feeling: session.feeling, illness: session.illness },
     isFirstInGroup,
     bodyweightKg: await bodyweightOn(session.date),
     modifiers: [timeModeModifiers(session.timeMode, { isFirstOverall: firstOverall }), plateauModifiers(plateauStep)],
-  });
+  }) : null;
+  if (holds) {
+    result = result
+      ? { ...result, sets: mergeHolds(result.sets, holds) }
+      : { sets: holds.sets, reason: '', uncertain: !executions[0].sameContext };
+    result.reason = [result.reason, `Halten ${holds.seconds} s${holds.raised ? ` (+${settings.timeStep} s)` : ''}`].filter(Boolean).join(' · ');
+  }
+  if (result && executions[0].otherGrip) result.reason = [result.reason, 'Werte von anderem Griff'].filter(Boolean).join(' · ');
   return result;
 }

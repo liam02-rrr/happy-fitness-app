@@ -66,6 +66,7 @@ export function newExercise(overrides = {}) {
     photo: null,
     category: 'strength',
     muscleGroup: 'chest',
+    pattern: null,
     feel: [],
     type: 'weight',
     unilateral: false,

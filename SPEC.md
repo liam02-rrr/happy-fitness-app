@@ -102,6 +102,9 @@ Alle IDs sind UUIDs. Zeitangaben als ISO-Datum. Felder mit `?` sind optional.
 | photo? | Blob | |
 | category | `strength` \| `mobility` | |
 | muscleGroup | Gruppen-ID | Hauptgruppe für die Auswahl (Abschnitt 5) |
+| pattern? | Muster-ID | Bewegungsmuster innerhalb der Gruppe, z. B. „Ziehen von oben“ (Liste in `js/models/patterns.js`, eigene Muster in `settings.customPatterns`). Grundmuster werden in der Übungsauswahl vorausgewählt |
+| useStations, stationIds | boolean, ID[] | Ausführungen (Stationen/Maschinen) aus der Geräte-Sammlung; Historie und Vorschlag je Station |
+| useGrips, gripIds | boolean, ID[] | Griffe aus der Geräte-Sammlung; Historie und Vorschlag je Station + Griff |
 | feel | Array `{muscleId, rating 1–5}` | „Wo spüre ich es?“ |
 | type | `weight` \| `bodyweight` \| `assisted` \| `band` \| `level` \| `time` | siehe 4.7 |
 | unilateral | boolean | Wdh. pro Seite |
@@ -133,6 +136,7 @@ Alle IDs sind UUIDs. Zeitangaben als ISO-Datum. Felder mit `?` sind optional.
 | groupId? | string | gleiche ID = gleiche Gruppe |
 | groupType? | `superset` \| `complex` | Komplex = mehrere Bewegungen, gleiches Gewicht, ohne Pause |
 | groupPosition | number | 1 = allein oder erste Übung der Gruppe; ≥2 = vorermüdet |
+| stationId?, gripId? | Geräte-ID | gewählte Ausführung und Griff |
 | note? | string | Notiz pro Übung |
 | suggestion? | Objekt | Was der Algorithmus vorgeschlagen hatte (Sätze, Begründung). Zur späteren Auswertung |
 
@@ -145,7 +149,8 @@ Alle IDs sind UUIDs. Zeitangaben als ISO-Datum. Felder mit `?` sind optional.
 | weight? | number | kg (bei `assisted` in kg: Assistenz; bei `bodyweight`: Zusatz) |
 | level? | string/number | Stufe, Band, Variante |
 | reps? | number | |
-| seconds? | number | bei `time` |
+| seconds? | number | bei `time` und bei Halten-Sätzen |
+| hold? | boolean | Isometrisch halten: Last + Sekunden statt Wiederholungen. Zählt als harter Satz, nicht fürs 1RM; Vorschlag: gleiche Last, längste Zeit, + Zeit-Schritt wenn erreicht |
 | rir? | 0–5 | leer erlaubt |
 | note? | string | z. B. „langsam“ |
 | done | boolean | |
