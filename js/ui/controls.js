@@ -97,3 +97,12 @@ export function field(label, input, hint) {
 export function formSection(title, ...children) {
   return h('section', { class: 'form-section' }, title && h('h2', { class: 'form-section-title' }, title), ...children);
 }
+
+// Gruppe im Apple-Stil: kleine graue Überschrift über der Karte, rechts optional ein Hinweis
+export function groupCard({ title, meta = null, className = '' }, ...children) {
+  return h('div', { class: 'group' },
+    h('div', { class: 'group-label' },
+      h('h2', { class: 'group-title' }, title),
+      meta && h('span', { class: 'group-meta' }, meta)),
+    h('section', { class: `card${className ? ` ${className}` : ''}` }, ...children));
+}

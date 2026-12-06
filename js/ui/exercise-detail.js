@@ -1,6 +1,7 @@
 // Detailansicht einer Übung (SPEC.md, Abschnitt 6.4): Körperkarte aus dem Spürgefühl,
 // Liniendiagramm geschätztes 1RM, Balken Leistungsindex pro Einheit, Plateau-Status, Historie aller Sätze.
 import { h, icon } from './dom.js';
+import { groupCard } from './controls.js';
 import { icons } from './icons.js';
 import { openView } from './view.js';
 import { photoUrl } from './photo.js';
@@ -39,6 +40,33 @@ export function plateauCard(plateau, exercise, exercises) {
     h('p', { class: 'hint' }, `Seit ${formatDate(plateau.since)} kein Fortschritt über ${plateau.step + 2} vergleichbare Einheiten. Nur ein Vorschlag.`));
 }
 
+// Bester Satz einer Einheit bei Körpergewicht-Übungen: meiste Zusatz-kg (bzw. wenigste Assistenz), dann meiste Wdh.
+export function bestBodyweightSet(sets, type) {
+  const main = sets.filter((set) => !set.dropFrom && set.setType !== 'warmup' && set.reps != null);
+  const sign = type === 'assisted' ? -1 : 1;
+  return main.reduce((best, set) => {
+    if (!best) return set;
+    const diff = sign * ((set.weight ?? 0) - (best.weight ?? 0));
+    return diff > 0 || (diff === 0 && set.reps > best.reps) ? set : best;
+  }, null);
+}
+
+function extraWeightChart(points, exercise) {
+  const assisted = exercise.type === 'assisted';
+  const bests = points.map((p) => ({ date: p.date, set: bestBodyweightSet(p.execution.sets, exercise.type) })).filter((b) => b.set);
+  const withWeight = bests.some((b) => b.set.weight);
+  const text = ({ weight, reps }) => (assisted
+    ? `${formatNumber(weight ?? 0)} kg Hilfe × ${reps}`
+    : `${weight ? `+${formatNumber(weight)} kg` : 'KG'} × ${reps}`);
+  return groupCard({ title: assisted ? 'Assistenz' : withWeight ? 'Zusatzgewicht' : 'Wiederholungen', meta: 'bester Satz je Einheit' },
+    lineChart(bests.map((b) => ({
+      label: shortDate(b.date),
+      value: withWeight || assisted ? b.set.weight ?? 0 : b.set.reps,
+      text: text(b.set),
+    }))),
+    assisted && h('p', { class: 'hint' }, 'Weniger Assistenz = stärker.'));
+}
+
 export async function openExerciseDetail(exercise, { onChanged } = {}) {
   const analytics = await loadAnalytics();
   const series = exerciseSeries(analytics, exercise.id);
@@ -52,16 +80,15 @@ export async function openExerciseDetail(exercise, { onChanged } = {}) {
   }));
 
   const recent = series.points.slice(-10);
-  const lineCard = !ordinal && h('section', { class: 'card' },
-    h('div', { class: 'card-header' },
-      h('h2', { class: 'card-title' }, 'Geschätztes 1RM'),
-      h('span', { class: 'meta' }, 'kg, bester Satz je Einheit')),
-    lineChart(recent.map((p) => ({ label: shortDate(p.date), value: p.value })), { format: (v) => `${formatNumber(Math.round(v * 2) / 2)} kg` }));
+  // Körpergewicht-Übungen: sichtbar nur das Zusatzgewicht (bzw. die Assistenz) des besten Satzes,
+  // intern rechnen Index und Plateau weiter mit Körpergewicht ± Zusatz
+  const bodyweightType = effective.type === 'bodyweight' || effective.type === 'assisted';
+  const lineCard = !ordinal && (bodyweightType
+    ? extraWeightChart(recent, effective)
+    : groupCard({ title: 'Geschätztes 1RM', meta: 'kg, bester Satz je Einheit' },
+      lineChart(recent.map((p) => ({ label: shortDate(p.date), value: p.value })), { format: (v) => `${formatNumber(Math.round(v * 2) / 2)} kg` })));
 
-  const barCard = h('section', { class: 'card' },
-    h('div', { class: 'card-header' },
-      h('h2', { class: 'card-title' }, 'Leistungsindex'),
-      h('span', { class: 'meta' }, '100 = erste Einheit')),
+  const barCard = groupCard({ title: 'Leistungsindex', meta: '100 = erste Einheit' },
     barChart(recent.map((p) => ({ label: shortDate(p.date), value: p.index })), {
       format: (v) => `${Math.round(v)}`,
       baseline: Math.max(0, Math.min(...recent.map((p) => p.index ?? 100), 100) - 10),
@@ -93,8 +120,7 @@ export async function openExerciseDetail(exercise, { onChanged } = {}) {
           h('h2', { class: 'tp-name' }, exercise.name),
           h('p', { class: 'tp-meta' }, [exercise.useStations ? null : exercise.location, groupLabel(exercise.muscleGroup), exercise.backPlus ? 'Rücken-Plus' : null].filter(Boolean).join(' · ')))),
       plateauCard(series.plateau, effective, analytics.exercises),
-      h('section', { class: 'card' },
-        h('div', { class: 'card-header' }, h('h2', { class: 'card-title' }, 'Wo spürst du es?')),
+      groupCard({ title: 'Wo spürst du es?' },
         bodyMap({ levels }),
         !exercise.feel?.length && h('p', { class: 'hint' }, 'Noch nicht bewertet – angezeigt wird die ganze Muskelgruppe. Unter „Bearbeiten“ antippen.')),
       series.points.length ? lineCard : null,
@@ -102,8 +128,7 @@ export async function openExerciseDetail(exercise, { onChanged } = {}) {
         h('div', { class: 'placeholder-icon' }, icon(icons.stats)),
         h('p', { class: 'card-title' }, 'Noch keine Verläufe'),
         h('p', { class: 'card-text' }, 'Nach dem ersten Training mit dieser Übung erscheinen hier die Diagramme.')),
-      series.all.length > 0 && h('section', { class: 'card' },
-        h('div', { class: 'card-header' }, h('h2', { class: 'card-title' }, 'Historie'), h('span', { class: 'meta' }, `${series.all.length} ${series.all.length === 1 ? 'Einheit' : 'Einheiten'}`)),
+      series.all.length > 0 && groupCard({ title: 'Historie', meta: `${series.all.length} ${series.all.length === 1 ? 'Einheit' : 'Einheiten'}` },
         h('div', { class: 'history-list' }, history))),
     footer: h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: edit }, 'Bearbeiten'),
   });

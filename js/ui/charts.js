@@ -22,7 +22,7 @@ function wrap(svg, className) {
 
 /**
  * Liniendiagramm.
- * @param points [{ label, value }] – zeitlich aufsteigend, value null = Lücke
+ * @param points [{ label, value, text? }] – zeitlich aufsteigend, value null = Lücke; text ersetzt die Bubble-Beschriftung
  * @param format (value) => Text für Achse und Bubble
  */
 export function lineChart(points, { format = (v) => String(Math.round(v)), height = 170, highlightLast = true } = {}) {
@@ -46,12 +46,12 @@ export function lineChart(points, { format = (v) => String(Math.round(v)), heigh
   const dots = coords.map(([px, py], i) => `<circle class="chart-dot${highlightLast && i === coords.length - 1 ? ' is-active' : ''}" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${highlightLast && i === coords.length - 1 ? 5 : 3}"/>`).join('');
   const last = data.at(-1);
   const [lx, ly] = coords.at(-1);
-  const bubble = highlightLast ? bubbleSvg(lx, ly - 12, format(last.value), width) : '';
+  const bubble = highlightLast ? bubbleSvg(lx, ly - 12, last.text ?? format(last.value), width) : '';
   const labelIdx = labelIndexes(points.length);
   const labels = labelIdx.map((i) => `<text class="chart-label" x="${x(i).toFixed(1)}" y="${height - 6}" text-anchor="${points.length === 1 ? 'middle' : i === 0 ? 'start' : i === points.length - 1 ? 'end' : 'middle'}">${esc(points[i].label)}</text>`).join('');
 
   return wrap(`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Verlauf">
-    ${grid}${area ? `<path class="chart-area" d="${area}"/>` : ''}<path class="chart-line" d="${path}"/>${dots}${bubble}${labels}
+    ${grid}<line class="chart-axis" x1="${left}" x2="${width - right}" y1="${height - bottom}" y2="${height - bottom}"/>${area ? `<path class="chart-area" d="${area}"/>` : ''}<path class="chart-line" d="${path}"/>${dots}${bubble}${labels}
   </svg>`, 'chart-line-wrap');
 }
 
@@ -79,7 +79,7 @@ export function barChart(bars, { format = (v) => String(Math.round(v)), height =
     const bx = i * slot + (slot - barWidth) / 2;
     const by = y(value);
     const h = Math.max(4, height - bottom - by);
-    return `<rect class="chart-bar${i === activeIndex ? ' is-active' : ''}" x="${bx.toFixed(1)}" y="${(height - bottom - h).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(10, barWidth / 2).toFixed(1)}"/>`;
+    return `<rect class="chart-bar${i === activeIndex ? ' is-active' : ''}" x="${bx.toFixed(1)}" y="${(height - bottom - h).toFixed(1)}" width="${barWidth.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, barWidth / 2).toFixed(1)}"/>`;
   }).join('');
   const active = bars[activeIndex];
   const bubble = active && active.value != null
@@ -87,7 +87,7 @@ export function barChart(bars, { format = (v) => String(Math.round(v)), height =
     : '';
   const labelIdx = bars.length > 8 ? labelIndexes(bars.length) : bars.map((_, i) => i);
   const labels = labelIdx.map((i) => `<text class="chart-label${i === activeIndex ? ' is-active' : ''}" x="${(i * slot + slot / 2).toFixed(1)}" y="${height - 6}" text-anchor="middle">${esc(bars[i].label)}</text>`).join('');
-  return wrap(`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Balkendiagramm">${bandSvg}${rects}${bubble}${labels}</svg>`, 'chart-bar-wrap');
+  return wrap(`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Balkendiagramm">${bandSvg}${rects}<line class="chart-axis" x1="0" x2="${width}" y1="${height - bottom}" y2="${height - bottom}"/>${bubble}${labels}</svg>`, 'chart-bar-wrap');
 }
 
 /**

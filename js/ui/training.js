@@ -1,6 +1,7 @@
 // Tab „Training“ (SPEC.md, Abschnitt 6.2): Körperkarte „Erholung“, Tage seit je Muskelgruppe,
 // Aktivität der letzten Tage, Backup-Erinnerung, Training starten oder fortsetzen.
 import { h, icon } from './dom.js';
+import { groupCard } from './controls.js';
 import { icons } from './icons.js';
 import { daysSince, formatDate, todayISO } from './format.js';
 import { openTrainingFlow } from './training-flow.js';
@@ -72,10 +73,7 @@ export function renderTraining(section) {
 
   function recoveryCard(muscles, groups) {
     const levels = new Map([...muscles].map(([id, date]) => [id, recoveryLevel(daysSince(date))]));
-    return h('section', { class: 'card recovery-card' },
-      h('div', { class: 'card-header' },
-        h('h2', { class: 'card-title' }, 'Erholung'),
-        h('span', { class: 'meta' }, 'nach Tagen seit Training')),
+    return groupCard({ title: 'Erholung', meta: 'nach Tagen seit Training', className: 'recovery-card' },
       bodyMap({ levels }),
       h('div', { class: 'bm-legend' }, 'frisch trainiert', h('span', { class: 'bm-scale', 'aria-hidden': 'true' }, Array.from({ length: 6 }, () => h('span'))), 'erholt'),
       h('div', { class: 'days-chips' }, MUSCLE_GROUPS.map((group) => {
@@ -100,18 +98,16 @@ export function renderTraining(section) {
       const value = volume.groups.get(g.id) ?? 0;
       return value >= settings.volumeTargetMin && value <= settings.volumeTargetMax;
     }).length;
-    const tile = (iconMarkup, value, label) => h('div', { class: 'stat-tile' },
+    const tile = (iconMarkup, value, label, suffix = null) => h('div', { class: 'stat-tile' },
       h('span', { class: 'stat-tile-icon' }, icon(iconMarkup)),
-      h('span', { class: 'stat-value' }, String(value)),
+      h('span', { class: 'stat-value num' }, String(value), suffix && h('small', {}, suffix)),
       h('span', { class: 'stat-label' }, label));
-    return h('section', { class: 'card' },
-      h('div', { class: 'card-header' },
-        h('h2', { class: 'card-title' }, 'Deine Aktivität'),
-        h('span', { class: 'meta' }, `letzte ${windowDays} Tage`)),
+    return groupCard({ title: 'Deine Aktivität', meta: `letzte ${windowDays} Tage` },
       h('div', { class: 'stat-tiles' },
         tile(icons.training, trainings, trainings === 1 ? 'Training' : 'Trainings'),
         tile(icons.stats, hardSets, 'harte Sätze'),
-        tile(icons.check, `${inTarget}/${MUSCLE_GROUPS.length}`, 'Gruppen im Ziel')));
+        tile(icons.check, inTarget, 'Gruppen im Ziel', ` von ${MUSCLE_GROUPS.length}`)),
+      h('p', { class: 'hint' }, `Harte Sätze = Volumen- und Intensivsätze ohne Aufwärmen. Ziel je Muskelgruppe: ${settings.volumeTargetMin}–${settings.volumeTargetMax} in ${windowDays} Tagen, Details in der Statistik.`));
   }
 
   refresh();
