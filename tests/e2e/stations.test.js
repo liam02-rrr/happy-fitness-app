@@ -91,6 +91,7 @@ const { BASE, ok, finish } = require('./helpers.js');
   // Übung: Griff wählbar machen
   await page.click('.filters .segment:has-text("Kraft")');
   await page.click('.exercise-card:has(.exercise-card-name:text-is("Cable Crunch"))');
+  await page.click('.view .view-footer button:has-text("Bearbeiten")');
   await page.waitForSelector('.view .toggle-row:has-text("Griff im Training wählen")');
   await page.click('.view .toggle-row:has-text("Griff im Training wählen")');
   await shot('st-exercise');
@@ -148,6 +149,7 @@ const { BASE, ok, finish } = require('./helpers.js');
   await page.goto(`${BASE}/#exercises`);
   await page.waitForSelector('.exercise-card');
   await page.click('.exercise-card:has(.exercise-card-name:text-is("Crunch Kabel alt"))');
+  await page.click('.view .view-footer button:has-text("Bearbeiten")');
   await page.click('.view button:has-text("Mit anderer Übung zusammenführen")');
   await page.waitForSelector('.view:last-of-type .add-row');
   await page.click('.view:last-of-type .add-row:has-text("Cable Crunch")');

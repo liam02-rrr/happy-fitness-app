@@ -10,6 +10,7 @@ const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, g
   // ---- Gewichtsliste im Editor (Muster 4/5) ----
   await page.goto(`${BASE}/#exercises`); await page.waitForSelector('.exercise-card');
   await page.click('.exercise-card:has(.exercise-card-name:text-is("Cable Crunch unten"))');
+  await page.click('.view .view-footer button:has-text("Bearbeiten")');
   await page.waitForSelector('.view .segment:has-text("Gewichtsliste")');
   await page.click('.view .segment:has-text("Gewichtsliste")');
   const pattern = '.view .pattern-box .triple input';

@@ -16,7 +16,7 @@ const { BASE, launch, ok, importNotes, goToExercise, finish } = require('./helpe
   await page.goto(`${BASE}/#settings`);
   await page.waitForSelector('.stepper-input');
   await page.fill('.stepper-input', '82,5');
-  await page.click('text=Eintragen');
+  await page.click('#screen-settings button.btn-primary:text-is("Eintragen")');
   await page.waitForSelector('.card .list-row');
   ok((await page.textContent('.value-lg')).includes('82,5'), 'Körpergewicht eingetragen');
 

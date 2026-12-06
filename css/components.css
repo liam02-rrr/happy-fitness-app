@@ -3619,3 +3619,92 @@ button.set-badge {
 .plateau-name {
   font-weight: 600;
 }
+
+/* Training starten: Plateau-Markierung und geschätzte Dauer */
+.pick-flag {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 1;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--glass-bg);
+  color: var(--warning);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.duration-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.duration-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.duration-value {
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-title);
+  letter-spacing: var(--tracking-title);
+}
+
+.duration-value small {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.duration-track {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.duration-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transition: width var(--transition);
+}
+
+.duration-card.is-over .duration-fill {
+  background: var(--warning);
+}
+
+.duration-warning {
+  font-size: var(--text-sm);
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.duration-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.duration-option {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-min);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-inner);
+  background: var(--surface-2);
+  text-align: left;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.duration-option .meta {
+  flex: none;
+  white-space: nowrap;
+}
