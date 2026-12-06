@@ -3708,3 +3708,43 @@ button.set-badge {
   flex: none;
   white-space: nowrap;
 }
+
+/* Schriftwahl (Einstellungen → Darstellung) */
+.font-heading {
+  margin-top: var(--space-5);
+}
+
+.font-options {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.font-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: var(--space-3) var(--space-2);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-inner);
+  text-align: center;
+}
+
+.font-option.is-active {
+  border-color: var(--accent);
+}
+
+.font-sample {
+  margin-bottom: var(--space-1);
+  font-size: var(--text-xl);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.font-sample-system { font-family: var(--font-system); }
+.font-sample-inter { font-family: var(--font-inter); }
+.font-sample-manrope { font-family: var(--font-manrope); }
+.font-sample-geist { font-family: var(--font-geist); }

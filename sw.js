@@ -1,13 +1,17 @@
 // Service Worker: speichert alle App-Dateien im Gerät, damit die App offline startet.
 // Bei jedem Release CACHE_VERSION erhöhen und neue Dateien in APP_FILES eintragen.
-const CACHE_VERSION = 'overload-v16';
+const CACHE_VERSION = 'overload-v17';
 
 // index.html fehlt absichtlich: Cloudflare leitet /index.html auf / um, und eine
 // umgeleitete Antwort darf der Service Worker nicht als Seite ausliefern.
 const APP_FILES = [
   './',
   './manifest.webmanifest',
+  './css/fonts.css',
   './css/tokens.css',
+  './vendor/fonts/inter.woff2',
+  './vendor/fonts/manrope.woff2',
+  './vendor/fonts/geist.woff2',
   './css/base.css',
   './css/components.css',
   './js/app.js',

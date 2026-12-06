@@ -61,6 +61,10 @@
   /* Schrift */
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+  --font-system: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --font-inter: "Inter", -apple-system, "Helvetica Neue", sans-serif;
+  --font-manrope: "Manrope", -apple-system, "Helvetica Neue", sans-serif;
+  --font-geist: "Geist", -apple-system, "Helvetica Neue", sans-serif;
   --weight-title: 600;
   --tracking-title: -0.03em;
   --text-xs: 12px;
@@ -110,6 +114,26 @@
   --preview-light-surface: #FFFCF7;
   --preview-sand-accent: #7B4B2A;
   --preview-terra-accent: #B33A2B;
+}
+
+/* Schriften (Einstellungen → Darstellung). Ohne data-font gilt die iPhone-Schrift von oben. */
+:root[data-font="inter"] {
+  --font: var(--font-inter);
+  --font-display: var(--font-inter);
+  --tracking-title: -0.035em;
+}
+
+:root[data-font="manrope"] {
+  --font: var(--font-manrope);
+  --font-display: var(--font-manrope);
+  --weight-title: 700;
+  --tracking-title: -0.03em;
+}
+
+:root[data-font="geist"] {
+  --font: var(--font-geist);
+  --font-display: var(--font-geist);
+  --tracking-title: -0.04em;
 }
 
 /* Dunkel + Blau (ursprüngliches Design) */

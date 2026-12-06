@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS = {
   timeLong: 100,
   backupReminderDays: 7,
   colorTheme: 'sage',
+  fontFamily: 'inter',
   lastBackupAt: null,
 };
 
@@ -56,7 +57,7 @@ export async function updateSettings(changes) {
 }
 
 // Werte, die keine Schwellenwerte sind und beim Zurücksetzen erhalten bleiben
-const KEEP_ON_RESET = ['colorTheme', 'lastBackupAt'];
+const KEEP_ON_RESET = ['colorTheme', 'fontFamily', 'lastBackupAt'];
 
 export async function resetSettings() {
   const current = await getSettings();

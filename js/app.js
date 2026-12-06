@@ -1,10 +1,13 @@
 import { tabs, renderScreen } from './ui/screens.js';
 import { renderTabbar, setActiveTab } from './ui/tabbar.js';
-import { applyTheme } from './theme.js';
+import { applyTheme, applyFont } from './theme.js';
 import { getSettings } from './models/settings.js';
 
 // Farbschema aus den Einstellungen (Datenbank ist die Quelle, localStorage nur für den schnellen Start)
-getSettings().then((settings) => applyTheme(settings.colorTheme)).catch(() => {});
+getSettings().then((settings) => {
+  applyTheme(settings.colorTheme);
+  applyFont(settings.fontFamily);
+}).catch(() => {});
 
 const app = document.getElementById('app');
 const screens = new Map(tabs.map((tab) => [tab.id, renderScreen(tab)]));

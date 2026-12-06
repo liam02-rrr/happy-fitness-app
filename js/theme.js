@@ -14,6 +14,30 @@ export const THEMES = [
 
 const STORAGE_KEY = 'overload-color-theme';
 
+// Schriften: Dateien in vendor/fonts, Zuordnung in css/tokens.css (data-font)
+export const DEFAULT_FONT = 'inter';
+
+export const FONTS = [
+  { id: 'inter', label: 'Inter', hint: 'Neutral, klar' },
+  { id: 'manrope', label: 'Manrope', hint: 'Rund, weich' },
+  { id: 'geist', label: 'Geist', hint: 'Schmal, technisch' },
+  { id: 'system', label: 'iPhone', hint: 'SF Pro' },
+];
+
+const FONT_KEY = 'overload-font';
+
+export function applyFont(id) {
+  const font = FONTS.find((f) => f.id === id) ?? FONTS[0];
+  const root = document.documentElement;
+  if (font.id === 'system') delete root.dataset.font;
+  else root.dataset.font = font.id;
+  try {
+    localStorage.setItem(FONT_KEY, font.id);
+  } catch {
+    // privater Modus: Schrift gilt trotzdem
+  }
+}
+
 export function applyTheme(id) {
   const theme = THEMES.find((t) => t.id === id) ?? THEMES[0];
   const root = document.documentElement;

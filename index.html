@@ -23,8 +23,11 @@
     try {
       var theme = localStorage.getItem('overload-color-theme');
       if (theme && theme !== 'sage') document.documentElement.dataset.theme = theme;
+      var font = localStorage.getItem('overload-font') || 'inter';
+      if (font !== 'system') document.documentElement.dataset.font = font;
     } catch (e) {}
   </script>
+  <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/tokens.css">
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/components.css">
