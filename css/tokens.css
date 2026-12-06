@@ -8,6 +8,8 @@
   --surface: #FFFFFF;
   --surface-2: #F0F3F0;
   --border: #E4E9E5;
+  --hairline: #CBD4CE;
+  --line-strong: #151A17;
   --accent: #3E6B56;
   --accent-soft: #3E6B56;
   --accent-dim: #DDE8E1;
@@ -45,8 +47,9 @@
   --heat-5: #2D5E47;
 
   /* Radien */
-  --radius-card: 24px;
-  --radius-inner: 16px;
+  --radius-card: 18px;
+  --radius-inner: 10px;
+  --radius-sharp: 2px;
   --radius-pill: 999px;
 
   /* Abstände */
@@ -143,6 +146,8 @@
   --surface: #121A2B;
   --surface-2: #1A2438;
   --border: #24304A;
+  --hairline: #2E3B58;
+  --line-strong: #C9D2E3;
   --accent: #3D7BFF;
   --accent-soft: #7FA8FF;
   --accent-dim: #1D3466;
@@ -200,6 +205,8 @@
   --surface: #FFFCF7;
   --surface-2: #EEE6D9;
   --border: #E0D3C0;
+  --hairline: #D3C3AC;
+  --line-strong: #2A1F17;
   --primary: #2A1F17;
   --text: #2A1F17;
   --text-muted: #85766A;

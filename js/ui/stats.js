@@ -3,6 +3,7 @@
 import { h, icon } from './dom.js';
 import { icons } from './icons.js';
 import { openSheet } from './sheet.js';
+import { groupCard } from './controls.js';
 import { toast } from './toast.js';
 import { formatDate, formatNumber, parseDecimal, todayISO } from './format.js';
 import { bodyMap } from './body-map.js';
@@ -36,16 +37,11 @@ export function renderStats(section) {
     );
   }
 
-  const header = (title, meta) => h('div', { class: 'card-header' },
-    h('h2', { class: 'card-title' }, title),
-    meta && h('span', { class: 'meta' }, meta));
-
   function heatCard(analytics) {
     const { settings } = analytics;
     const volume = volumeNow(analytics);
     const levels = new Map([...volume.muscles].map(([id, value]) => [id, heatLevel(value, settings.volumeTargetMax)]));
-    return h('section', { class: 'card' },
-      header('Trainiert', `letzte ${settings.volumeWindowDays} Tage`),
+    return groupCard({ title: 'Trainiert', meta: `letzte ${settings.volumeWindowDays} Tage` },
       bodyMap({ levels }),
       h('div', { class: 'bm-legend' }, 'wenig', h('span', { class: 'bm-scale', 'aria-hidden': 'true' }, Array.from({ length: 6 }, () => h('span'))), `${settings.volumeTargetMax}+ Sätze`),
       !volume.muscles.size && h('p', { class: 'hint' }, `In den letzten ${settings.volumeWindowDays} Tagen noch keine harten Sätze.`));
@@ -58,16 +54,14 @@ export function renderStats(section) {
       const value = volume.groups.get(group.id) ?? 0;
       return { label: group.label, value, status: volumeStatus(value, settings) };
     });
-    return h('section', { class: 'card' },
-      header('Volumen je Muskelgruppe', 'harte Sätze'),
+    return groupCard({ title: 'Volumen je Muskelgruppe', meta: 'harte Sätze' },
       rangeBars(rows, { min: settings.volumeTargetMin, max: settings.volumeTargetMax, format: oneDecimal }),
       h('p', { class: 'hint' }, `Helles Feld = Ziel ${settings.volumeTargetMin}–${settings.volumeTargetMax} Sätze in ${settings.volumeWindowDays} Tagen. Sätze, die mehrere Muskeln treffen, zählen anteilig.`));
   }
 
   function plateauCard(analytics) {
     const list = plateauList(analytics);
-    return h('section', { class: 'card' },
-      header('Plateaus', list.length ? `${list.length}` : null),
+    return groupCard({ title: 'Plateaus', meta: list.length ? `${list.length}` : null },
       list.length
         ? h('div', { class: 'plateau-list' }, list.map((item) => h('button', {
           type: 'button',
@@ -88,8 +82,7 @@ export function renderStats(section) {
   function bodyweightCard(analytics) {
     const entries = analytics.bodyweights.slice(-12);
     const latest = entries.at(-1);
-    return h('section', { class: 'card' },
-      header('Körpergewicht', latest ? `zuletzt ${formatDate(latest.date)}` : null),
+    return groupCard({ title: 'Körpergewicht', meta: latest ? `zuletzt ${formatDate(latest.date)}` : null },
       entries.length
         ? lineChart(entries.map((e) => ({ label: shortDate(e.date), value: e.kg })), { format: (v) => `${oneDecimal(v)} kg` })
         : h('p', { class: 'card-text' }, 'Noch kein Eintrag.'),
@@ -135,8 +128,7 @@ export function renderStats(section) {
   function frequencyCard(analytics) {
     const { settings, sessions } = analytics;
     const windows = frequency(sessions, settings.volumeWindowDays, 6);
-    return h('section', { class: 'card' },
-      header('Trainingsfrequenz', `je ${settings.volumeWindowDays} Tage`),
+    return groupCard({ title: 'Trainingsfrequenz', meta: `je ${settings.volumeWindowDays} Tage` },
       barChart(windows.map((w) => ({ label: shortDate(w.end), value: w.value })), { format: (v) => `${v}×` }),
       h('p', { class: 'hint' }, 'Jeder Balken zeigt die Trainings in den Tagen bis zum genannten Datum.'));
   }

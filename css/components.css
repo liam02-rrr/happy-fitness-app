@@ -3748,3 +3748,111 @@ button.set-badge {
 .font-sample-inter { font-family: var(--font-inter); }
 .font-sample-manrope { font-family: var(--font-manrope); }
 .font-sample-geist { font-family: var(--font-geist); }
+
+/* ---- Apple-Stil: Gruppen mit Überschrift über der Karte, haarfeine Linien, weniger rund ---- */
+.stack:has(> .group) {
+  gap: var(--space-6);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.group-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  padding-inline: var(--space-4);
+}
+
+.group-title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.group-meta {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+/* Haarlinien: Trennlinien in Listen, unter Kopfzeilen */
+.list-row,
+.history-row,
+.plateau-row {
+  border-top: 0.5px solid var(--hairline);
+}
+
+.history-row:first-child,
+.plateau-row:first-child {
+  border-top: none;
+}
+
+.view-header {
+  border-bottom: 0.5px solid var(--hairline);
+}
+
+/* Diagramme: feine durchgezogene Gitterlinien, scharfe Grundlinie */
+.chart-grid {
+  stroke: var(--hairline);
+  stroke-width: 0.5;
+  stroke-dasharray: none;
+}
+
+.chart-axis {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+
+/* Volumen-Balken: kantig mit feinen Markierungen für den Zielbereich */
+.range-track {
+  height: 10px;
+  border-radius: var(--radius-sharp);
+}
+
+.range-fill {
+  top: 0;
+  bottom: 0;
+  border-radius: var(--radius-sharp);
+}
+
+.range-target {
+  box-shadow: inset 1px 0 var(--line-strong), inset -1px 0 var(--line-strong);
+}
+
+/* Kennzahlen nebeneinander, getrennt durch Haarlinien statt eigener Kacheln */
+.stat-tiles {
+  gap: 0;
+}
+
+.stat-tile {
+  padding: 0 var(--space-3);
+  border-radius: 0;
+  background: none;
+  border-left: 0.5px solid var(--hairline);
+}
+
+.stat-tile:first-child {
+  padding-left: 0;
+  border-left: none;
+}
+
+.stat-tile-icon {
+  background: var(--surface-2);
+}
+
+.stat-value small {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.history-set {
+  border-radius: var(--radius-inner);
+}
