@@ -3563,7 +3563,59 @@ button.set-badge {
   opacity: 0.8;
 }
 
-.exercise-detail .body-map {
-  max-width: 280px;
+.exercise-detail .body-map,
+#screen-stats .body-map {
+  max-width: 260px;
   margin-inline: auto;
+}
+
+/* Statistik: Plateau-Liste */
+.plateau-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.plateau-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: var(--tap-min);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--border);
+  text-align: left;
+}
+
+.plateau-row:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.plateau-step {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+  font-size: var(--text-sm);
+}
+
+.plateau-step.is-info {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.plateau-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.plateau-name {
+  font-weight: 600;
 }
