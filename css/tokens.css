@@ -1,31 +1,52 @@
-/* Design-Tokens (SPEC.md, Abschnitt 3). Farben, Abstände und Radien nur hier definieren. */
+/* Design-Tokens (SPEC.md, Abschnitt 3). Farben, Abstände und Radien nur hier definieren.
+   Standard = „Salbei“: hell, weicher Verlauf ins Salbeigrün, weiße Karten, schwarze Pillen-Knöpfe,
+   dunkle Tab-Leiste mit runden Icons. Weitere Schemata unten über data-theme (Einstellungen → Darstellung). */
 :root {
   /* Farben */
-  --bg: #0A0F1C;
-  --surface: #121A2B;
-  --surface-2: #1A2438;
-  --border: #24304A;
-  --accent: #3D7BFF;
-  --accent-soft: #7FA8FF;
-  --accent-dim: #1D3466;
+  --bg: #F3F5F2;
+  --bg-gradient: linear-gradient(180deg, #F7F8F6 0%, #F1F4F1 45%, #DCE7E0 78%, #B9CFC2 100%);
+  --surface: #FFFFFF;
+  --surface-2: #F0F3F0;
+  --border: #E4E9E5;
+  --accent: #3E6B56;
+  --accent-soft: #3E6B56;
+  --accent-dim: #DDE8E1;
   --on-accent: #FFFFFF;
-  --text: #E8ECF5;
-  --text-muted: #7C8699;
+  --primary: #151A17;
+  --on-primary: #FFFFFF;
+  --text: #151A17;
+  --text-muted: #7B857F;
   --on-photo: #FFFFFF;
-  --initial: var(--accent-soft);
+  --initial: #FFFFFF;
 
-  --set-warmup: #5B6478;
-  --set-volume: #3D7BFF;
-  --set-intense: #FF8A3D;
-  --set-drop: #FFB27D;
+  --set-warmup: #AEB8B2;
+  --set-volume: #3E6B56;
+  --set-intense: #D9822B;
+  --set-drop: #E9B07A;
 
-  --success: #3DDC97;
-  --warning: #FFC24D;
-  --danger: #FF5C6C;
+  --success: #2F8A5C;
+  --warning: #C08A1E;
+  --danger: #C8443A;
+
+  /* Diagramme und Körperkarte (Stufe 0 = leer, 5 = stark) */
+  --chart-bar: #DDE8E1;
+  --chart-bar-active: #3E6B56;
+  --chart-line: #3E6B56;
+  --chart-area: rgba(62, 107, 86, 0.14);
+  --chart-grid: #E4E9E5;
+  --chart-bubble: #151A17;
+  --on-chart-bubble: #FFFFFF;
+  --body-base: #E7ECE8;
+  --body-outline: #C9D3CC;
+  --heat-1: #D3E3D9;
+  --heat-2: #A9CBB7;
+  --heat-3: #7AAE92;
+  --heat-4: #4E8A6D;
+  --heat-5: #2D5E47;
 
   /* Radien */
-  --radius-card: 20px;
-  --radius-inner: 14px;
+  --radius-card: 24px;
+  --radius-inner: 16px;
   --radius-pill: 999px;
 
   /* Abstände */
@@ -39,32 +60,45 @@
 
   /* Schrift */
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+  --weight-title: 600;
+  --tracking-title: -0.03em;
   --text-xs: 12px;
   --text-sm: 14px;
   --text-md: 16px;
   --text-lg: 20px;
   --text-xl: 28px;
   --text-xxl: 34px;
+  --text-hero: 44px;
 
   /* Bedienung */
   --tap-min: 44px;
   --transition: 200ms ease;
 
-  /* Fotos und Überlagerungen */
-  --photo-overlay: linear-gradient(180deg, rgba(10, 15, 28, 0) 30%, rgba(10, 15, 28, 0.92) 100%);
-  --photo-empty: linear-gradient(135deg, #1D3466 0%, #121A2B 70%);
-  --scrim: rgba(0, 0, 0, 0.55);
-  --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.45);
+  /* Fotos, Schatten, Überlagerungen */
+  --photo-overlay: linear-gradient(180deg, rgba(14, 24, 19, 0) 30%, rgba(14, 24, 19, 0.78) 100%);
+  --photo-empty: linear-gradient(160deg, #A6C2B2 0%, #5F8C75 55%, #3E6B56 100%);
+  --scrim: rgba(21, 26, 23, 0.35);
+  --shadow-card: 0 1px 2px rgba(21, 40, 30, 0.04), 0 8px 24px rgba(21, 40, 30, 0.06);
+  --shadow-float: 0 14px 34px rgba(21, 40, 30, 0.22);
 
   /* Aktives Training */
   --drop-indent: 20px;
 
-  /* Tab-Leiste */
+  /* Tab-Leiste: dunkle Pille mit runden Icons */
   --tabbar-height: 64px;
   --tabbar-gap: 12px;
-  --tabbar-bg: rgba(18, 26, 43, 0.86);
+  --tabbar-bg: #151A17;
+  --tabbar-border: transparent;
+  --tab-icon: #C9D1CC;
+  --tab-icon-bg: #252C28;
+  --tab-active-bg: #FFFFFF;
+  --tab-active-fg: #151A17;
 
   /* Vorschau-Kacheln der Farbschemata (Einstellungen → Darstellung), gelten in jedem Schema */
+  --preview-sage-bg: #EEF3EF;
+  --preview-sage-surface: #FFFFFF;
+  --preview-sage-accent: #3E6B56;
   --preview-dark-bg: #0A0F1C;
   --preview-dark-surface: #1A2438;
   --preview-dark-accent: #3D7BFF;
@@ -74,32 +108,86 @@
   --preview-terra-accent: #B33A2B;
 }
 
-/* Helle Farbschemata (Einstellungen → Darstellung). Fotos bleiben mit dunklem Verlauf, Schrift darauf weiß. */
+/* Dunkel + Blau (ursprüngliches Design) */
+:root[data-theme="dark"] {
+  --bg: #0A0F1C;
+  --bg-gradient: linear-gradient(180deg, #0A0F1C 0%, #0A0F1C 60%, #101A33 100%);
+  --surface: #121A2B;
+  --surface-2: #1A2438;
+  --border: #24304A;
+  --accent: #3D7BFF;
+  --accent-soft: #7FA8FF;
+  --accent-dim: #1D3466;
+  --primary: #3D7BFF;
+  --on-primary: #FFFFFF;
+  --text: #E8ECF5;
+  --text-muted: #7C8699;
+  --initial: #7FA8FF;
+
+  --set-warmup: #5B6478;
+  --set-volume: #3D7BFF;
+  --set-intense: #FF8A3D;
+  --set-drop: #FFB27D;
+
+  --success: #3DDC97;
+  --warning: #FFC24D;
+  --danger: #FF5C6C;
+
+  --chart-bar: #1D3466;
+  --chart-bar-active: #7FA8FF;
+  --chart-line: #7FA8FF;
+  --chart-area: rgba(61, 123, 255, 0.16);
+  --chart-grid: #24304A;
+  --chart-bubble: #E8ECF5;
+  --on-chart-bubble: #0A0F1C;
+  --body-base: #1A2438;
+  --body-outline: #2E3B58;
+  --heat-1: #1D3466;
+  --heat-2: #24479A;
+  --heat-3: #2F5FD0;
+  --heat-4: #3D7BFF;
+  --heat-5: #9DBDFF;
+
+  --photo-overlay: linear-gradient(180deg, rgba(10, 15, 28, 0) 30%, rgba(10, 15, 28, 0.92) 100%);
+  --photo-empty: linear-gradient(135deg, #1D3466 0%, #121A2B 70%);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --shadow-card: none;
+  --shadow-float: 0 10px 30px rgba(0, 0, 0, 0.45);
+
+  --tabbar-bg: rgba(18, 26, 43, 0.92);
+  --tabbar-border: #24304A;
+  --tab-icon: #7C8699;
+  --tab-icon-bg: transparent;
+  --tab-active-bg: #3D7BFF;
+  --tab-active-fg: #FFFFFF;
+}
+
+/* Sand + Braun / Sand + Rot (helle Alternativen) */
 :root[data-theme="sand"],
 :root[data-theme="terra"] {
   --bg: #F3EDE3;
+  --bg-gradient: linear-gradient(180deg, #F6F1E9 0%, #F3EDE3 55%, #E9DDCB 100%);
   --surface: #FFFCF7;
   --surface-2: #EEE6D9;
   --border: #E0D3C0;
-  --on-accent: #FFFFFF;
+  --primary: #2A1F17;
   --text: #2A1F17;
   --text-muted: #85766A;
-  --on-photo: #FFFFFF;
-  --initial: #FFFFFF;
-
   --set-warmup: #B3A694;
-
-  --success: #2F8A57;
-  --warning: #B7811A;
-  --danger: #C0392B;
-
+  --chart-grid: #E0D3C0;
+  --chart-bubble: #2A1F17;
+  --body-base: #EEE6D9;
+  --body-outline: #D6C6AF;
   --photo-overlay: linear-gradient(180deg, rgba(30, 20, 12, 0) 25%, rgba(30, 20, 12, 0.82) 100%);
   --scrim: rgba(42, 31, 23, 0.4);
-  --shadow-float: 0 10px 30px rgba(74, 52, 32, 0.18);
-  --tabbar-bg: rgba(255, 252, 247, 0.9);
+  --shadow-card: 0 1px 2px rgba(74, 52, 32, 0.05), 0 8px 24px rgba(74, 52, 32, 0.06);
+  --shadow-float: 0 14px 34px rgba(74, 52, 32, 0.22);
+  --tabbar-bg: #2A1F17;
+  --tab-icon: #D9CCBB;
+  --tab-icon-bg: #3A2D23;
+  --tab-active-fg: #2A1F17;
 }
 
-/* Sand + Braun */
 :root[data-theme="sand"] {
   --accent: #7B4B2A;
   --accent-soft: #8E5A35;
@@ -107,10 +195,18 @@
   --set-volume: #7B4B2A;
   --set-intense: #C8642D;
   --set-drop: #DDA06C;
+  --chart-bar: #EADBC8;
+  --chart-bar-active: #7B4B2A;
+  --chart-line: #7B4B2A;
+  --chart-area: rgba(123, 75, 42, 0.14);
+  --heat-1: #EBDCC8;
+  --heat-2: #D7B796;
+  --heat-3: #B98760;
+  --heat-4: #96603A;
+  --heat-5: #6B3F20;
   --photo-empty: linear-gradient(135deg, #A87B57 0%, #6E4427 75%);
 }
 
-/* Sand + Rot */
 :root[data-theme="terra"] {
   --accent: #B33A2B;
   --accent-soft: #A63527;
@@ -118,5 +214,14 @@
   --set-volume: #B33A2B;
   --set-intense: #D9822B;
   --set-drop: #E8AE72;
+  --chart-bar: #F2D9D2;
+  --chart-bar-active: #B33A2B;
+  --chart-line: #B33A2B;
+  --chart-area: rgba(179, 58, 43, 0.12);
+  --heat-1: #F4DAD3;
+  --heat-2: #E6AA9C;
+  --heat-3: #D27563;
+  --heat-4: #B94A39;
+  --heat-5: #8A2B1E;
   --photo-empty: linear-gradient(135deg, #CF6A4F 0%, #8E2B1F 75%);
 }

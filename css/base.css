@@ -23,6 +23,15 @@ body {
   overscroll-behavior-y: none;
 }
 
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg-gradient);
+  pointer-events: none;
+}
+
 /* hidden gilt immer, auch wenn eine Komponente display setzt */
 [hidden] {
   display: none !important;

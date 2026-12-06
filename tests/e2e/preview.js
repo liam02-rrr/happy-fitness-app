@@ -1,4 +1,5 @@
-// Screenshots des Vollbild-Trainings und der Startseite in allen Farbschemata (für die Design-Abstimmung)
+// Screenshots aller Haupt-Bildschirme in den Farbschemata (für die Design-Abstimmung)
+// Aufruf: SHOTS=<Ordner> THEMES=sage,dark node tests/e2e/preview.js
 const path = require('path');
 const { BASE, launch, importNotes, startSession, exerciseId, openTraining, finish } = require('./helpers.js');
 
@@ -8,22 +9,37 @@ const { BASE, launch, importNotes, startSession, exerciseId, openTraining, finis
   await importNotes(page);
   const lat = await exerciseId(page, 'Latziehen');
   const fly = await exerciseId(page, 'Butterfly');
-  await startSession(page, [lat, fly], { muscleGroups: ['back', 'chest'] });
-  for (const theme of (process.env.THEMES || 'dark,sand,terra').split(',')) {
+
+  const tab = async (id, selector) => {
+    await page.goto(`${BASE}/#${id}`); await page.reload();
+    await page.waitForSelector(selector); await page.waitForTimeout(900);
+  };
+
+  for (const theme of (process.env.THEMES || 'sage,dark').split(',')) {
     await page.evaluate(async (theme) => {
       const { updateSettings } = await import('/js/models/settings.js');
-      await updateSettings({ theme });
-      localStorage.setItem('overload-theme', theme);
+      await updateSettings({ colorTheme: theme });
+      localStorage.setItem('overload-color-theme', theme);
     }, theme);
+    const shot = (name) => page.screenshot({ path: path.join(dir, `${theme}-${name}.png`) });
+
+    await tab('training', '.cta'); await shot('start');
+    await tab('history', '.session-card'); await shot('verlauf');
+    await tab('exercises', '.exercise-card'); await shot('uebungen');
+    await tab('stats', '.screen.is-active'); await shot('statistik');
+    await page.evaluate(() => window.scrollTo(0, 9999)); await page.waitForTimeout(200); await shot('statistik-unten');
+    await tab('settings', '.theme-option'); await shot('einstellungen');
+
+    await startSession(page, [lat, fly], { muscleGroups: ['back', 'chest'] });
     await openTraining(page);
-    await page.screenshot({ path: path.join(dir, `${theme}-training.png`) });
+    await shot('training');
     await page.evaluate(() => document.querySelector('.tp-page .tp-scroll').scrollTo(0, 9999));
     await page.waitForTimeout(150);
-    await page.screenshot({ path: path.join(dir, `${theme}-training-unten.png`) });
-    await page.goto(`${BASE}/#settings`); await page.reload(); await page.waitForSelector('.theme-option'); await page.waitForTimeout(900);
-    await page.screenshot({ path: path.join(dir, `${theme}-einstellungen.png`) });
-    await page.goto(`${BASE}/#exercises`); await page.waitForSelector('.exercise-card'); await page.waitForTimeout(900);
-    await page.screenshot({ path: path.join(dir, `${theme}-uebungen.png`) });
+    await shot('training-unten');
+    await page.evaluate(async () => {
+      const d = await import('/js/db.js'); const m = await import('/js/models/sessions.js');
+      await m.deleteSession((await d.getAll('sessions')).find((x) => x.status === 'active').id);
+    });
   }
   finish(errors);
   await browser.close();

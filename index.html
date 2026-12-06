@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Overload</title>
   <meta name="description" content="Persönliche Gym-App für Trainingsdokumentation und Progressive Overload">
-  <meta name="theme-color" content="#0A0F1C">
-  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#F7F8F6">
+  <meta name="color-scheme" content="light">
 
-  <!-- iPhone: Start vom Homescreen ohne Safari-Leiste, dunkle Statusleiste -->
+  <!-- iPhone: Start vom Homescreen ohne Safari-Leiste -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Overload">
   <link rel="apple-touch-icon" href="assets/icons/icon-180.png">
 
@@ -21,8 +21,8 @@
   <!-- Farbschema vor dem ersten Bild setzen (gemerkt von js/theme.js) -->
   <script>
     try {
-      var theme = localStorage.getItem('overload-theme');
-      if (theme && theme !== 'dark') document.documentElement.dataset.theme = theme;
+      var theme = localStorage.getItem('overload-color-theme');
+      if (theme && theme !== 'sage') document.documentElement.dataset.theme = theme;
     } catch (e) {}
   </script>
   <link rel="stylesheet" href="css/tokens.css">

@@ -46,13 +46,13 @@ function themeCard(settings, refresh) {
     h('div', { class: 'theme-options', role: 'radiogroup', 'aria-label': 'Farbschema' }, THEMES.map((theme) => {
       return h('button', {
         type: 'button',
-        class: `theme-option${settings.theme === theme.id ? ' is-active' : ''}`,
+        class: `theme-option${settings.colorTheme === theme.id ? ' is-active' : ''}`,
         role: 'radio',
-        'aria-checked': String(settings.theme === theme.id),
+        'aria-checked': String(settings.colorTheme === theme.id),
         dataset: { theme: theme.id },
         onclick: async () => {
           applyTheme(theme.id);
-          await updateSettings({ theme: theme.id });
+          await updateSettings({ colorTheme: theme.id });
           refresh();
         },
       },

@@ -4,7 +4,7 @@ import { applyTheme } from './theme.js';
 import { getSettings } from './models/settings.js';
 
 // Farbschema aus den Einstellungen (Datenbank ist die Quelle, localStorage nur für den schnellen Start)
-getSettings().then((settings) => applyTheme(settings.theme)).catch(() => {});
+getSettings().then((settings) => applyTheme(settings.colorTheme)).catch(() => {});
 
 const app = document.getElementById('app');
 const screens = new Map(tabs.map((tab) => [tab.id, renderScreen(tab)]));
