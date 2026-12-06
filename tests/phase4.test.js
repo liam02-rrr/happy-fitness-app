@@ -4,6 +4,7 @@ import { plateauStatus, plateauAction, plateauModifiers, similarExercises } from
 import { estimateMinutes, targetMinutes, efficiency, shortenOptions, defaultScheme } from '../js/algorithm/duration.js';
 import { sortForSelection, backPlusSuggestion, mobilitySuggestions, timeModeModifiers, sectionsByPattern, preselectIds, missingCorePatterns } from '../js/algorithm/selection.js';
 import { PATTERNS } from '../js/models/patterns.js';
+import { byGrip } from '../js/models/sets.js';
 import { suggestExercise } from '../js/algorithm/progression.js';
 import { MUSCLES } from '../js/models/muscles.js';
 import { DEFAULT_SETTINGS as S } from '../js/models/settings.js';
@@ -17,6 +18,15 @@ const intenseSession = (weight, reps) => [set('warmup', weight / 2, 12), set('vo
 const execution = (date, weight, reps, extra = {}) => ({ date, sets: intenseSession(weight, reps), feeling: 'normal', illness: 'none', ...extra });
 
 export default {
+  'Historie: Griff trennt, Rückfall auf anderen Griff markiert'(assert) {
+    const entries = [{ id: 'a', gripId: 'eng' }, { id: 'b', gripId: 'breit' }, { id: 'c', gripId: null }];
+    assert.deepEqual(byGrip(entries, 'breit'), { list: [entries[1]], otherGrip: false });
+    assert.deepEqual(byGrip(entries, null), { list: [entries[2]], otherGrip: false });
+    assert.deepEqual(byGrip(entries, 'seil'), { list: entries, otherGrip: true });
+    assert.deepEqual(byGrip(entries, undefined), { list: entries, otherGrip: false });
+    assert.deepEqual(byGrip([], 'seil'), { list: [], otherGrip: false });
+  },
+
   // ---- Bewegungsmuster ----
   'Auswahl: Abschnitte je Muster, Vorauswahl längste Pause, fehlende Grundmuster'(assert) {
     const ex = (id, pattern, extra = {}) => ({ id, name: id, muscleGroup: 'back', category: 'strength', pattern, ...extra });

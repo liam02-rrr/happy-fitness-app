@@ -45,37 +45,45 @@ const isPreFatigued = (entry) => (entry.groupPosition ?? 1) >= 2;
 
 const sameStation = (entry, stationId) => (entry.stationId ?? null) === (stationId ?? null);
 
-// Frühere Ausführungen derselben Übung an derselben Station vor diesem Training, neueste zuerst.
-// Bevorzugt der gleiche Kontext (allein/erste vs. vorermüdet, SPEC 7.1); gibt es dort nichts,
-// der andere Kontext mit sameContext = false. Beim Nachtragen zählen nur Trainings bis zum Datum.
-export async function executionHistory(exerciseId, groupPosition, currentSession, stationId = null, limit = 6) {
+// Gleicher Griff zuerst: gibt es mit diesem Griff nichts, alle Ausführungen mit otherGrip = true.
+// gripId undefined = Griff egal (z. B. Übung ohne Griffwahl).
+export function byGrip(candidates, gripId) {
+  if (gripId === undefined) return { list: candidates, otherGrip: false };
+  const same = candidates.filter((entry) => (entry.gripId ?? null) === (gripId ?? null));
+  return same.length ? { list: same, otherGrip: false } : { list: candidates, otherGrip: candidates.length > 0 };
+}
+
+// Frühere Ausführungen derselben Übung an derselben Station (und mit demselben Griff) vor diesem
+// Training, neueste zuerst. Bevorzugt der gleiche Kontext (allein/erste vs. vorermüdet, SPEC 7.1);
+// gibt es dort nichts, der andere Kontext mit sameContext = false. Ein anderer Griff gilt ebenfalls
+// als anderer Kontext (otherGrip = true). Beim Nachtragen zählen nur Trainings bis zum Datum.
+export async function executionHistory(exerciseId, groupPosition, currentSession, stationId = null, limit = 6, gripId = undefined) {
   const [sessions, entries] = await Promise.all([getAll('sessions'), getAllByIndex('entries', 'exerciseId', exerciseId)]);
   const done = new Map(sessions
     .filter((s) => s.status === 'done' && s.id !== currentSession.id && s.date <= currentSession.date)
     .map((s) => [s.id, s]));
-  const candidates = entries
+  const atStation = entries
     .filter((entry) => done.has(entry.sessionId) && sameStation(entry, stationId))
     .sort((a, b) => done.get(b.sessionId).date.localeCompare(done.get(a.sessionId).date));
+  const { list: candidates, otherGrip } = byGrip(atStation, gripId);
 
   const wanted = (groupPosition ?? 1) >= 2;
   const same = candidates.filter((candidate) => isPreFatigued(candidate) === wanted);
-  const sameContext = same.length > 0;
-  const chosen = (sameContext ? same : candidates).slice(0, limit);
+  const sameContext = same.length > 0 && !otherGrip;
+  const chosen = (same.length ? same : candidates).slice(0, limit);
 
   const executions = [];
   for (const entry of chosen) {
     const sets = (await getSets(entry.id)).filter((set) => set.done);
-    if (sets.length) executions.push({ entry, sets, session: done.get(entry.sessionId), sameContext });
+    if (sets.length) executions.push({ entry, sets, session: done.get(entry.sessionId), sameContext, otherGrip });
   }
   return executions;
 }
 
-// „Letztes Mal“: bevorzugt mit demselben Griff, sonst die letzte Ausführung (otherGrip = true)
+// „Letztes Mal“: mit demselben Griff, sonst die letzte Ausführung mit anderem Griff (otherGrip = true)
 export async function lastExecution(exerciseId, groupPosition, currentSession, stationId = null, gripId = null) {
-  const executions = await executionHistory(exerciseId, groupPosition, currentSession, stationId);
-  if (!executions.length) return null;
-  const sameGrip = executions.find((execution) => (execution.entry.gripId ?? null) === (gripId ?? null));
-  return sameGrip ?? { ...executions[0], otherGrip: true };
+  const executions = await executionHistory(exerciseId, groupPosition, currentSession, stationId, 1, gripId);
+  return executions[0] ?? null;
 }
 
 // Passender Satz vom letzten Mal: k-ter Satz desselben Typs, bei Drops gleiche Tiefe der Kette.

@@ -393,18 +393,21 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
           seenGroups.add(exercise.muscleGroup);
           const grouped = block.type !== 'single' && block.exerciseIds.length > 1;
           // Zuletzt genutzte Station (falls noch verfügbar) wie im Training
-          const choice = exercise.useStations ? await lastChoice(id) : { stationId: null };
+          const choice = exercise.useStations || exercise.useGrips ? await lastChoice(id) : { stationId: null, gripId: null };
           const options = optionsFor(exercise, equipment, 'station');
           const stationId = options.some((item) => item.id === choice.stationId) ? choice.stationId : options.length === 1 ? options[0].id : null;
           const station = equipment.find((item) => item.id === stationId) ?? null;
-          const entry = { exerciseId: id, groupPosition: grouped ? position + 1 : 1, stationId };
+          const gripOptions = optionsFor(exercise, equipment, 'grip');
+          const gripId = exercise.useGrips && gripOptions.some((item) => item.id === choice.gripId) ? choice.gripId : null;
+          const entry = { exerciseId: id, groupPosition: grouped ? position + 1 : 1, stationId, gripId };
           const plateauStep = plateauByExercise.get(id) ?? 0;
           const suggestion = await suggestionFor({ exercise, entry, session: sessionLike, settings, isFirstInGroup, station, isFirstOverall: firstOverall, plateauStep });
           firstOverall = false;
           if (run !== reasonRun) return;
           const el = list.querySelector(`[data-reason-for="${id}"]`);
           if (!el) continue;
-          const variant = station?.name ?? (exercise.useStations ? 'Station wählen' : '');
+          const grip = equipment.find((item) => item.id === gripId);
+          const variant = [station?.name ?? (exercise.useStations ? 'Station wählen' : ''), grip?.name].filter(Boolean).join(' · ');
           const plateauHint = plateauStep === 2 ? `Plateau: ${plateauAction(2).label}` : null;
           el.textContent = [variant, suggestion ? suggestion.reason : 'Noch keine Werte – erstes Mal', plateauHint].filter(Boolean).join(' · ');
           el.classList.toggle('is-uncertain', Boolean(suggestion?.uncertain));

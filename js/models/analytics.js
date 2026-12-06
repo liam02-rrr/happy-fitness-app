@@ -91,11 +91,14 @@ export function frequency(sessions, windowDays, count = 6, today = todayISO()) {
   });
 }
 
-// Vergleichbare Ausführungen einer Übung: gleiche Station wie zuletzt und nicht vorermüdet (Superset ab Position 2)
+// Vergleichbare Ausführungen einer Übung: gleiche Station und gleicher Griff wie zuletzt,
+// nicht vorermüdet (Superset ab Position 2)
 function comparableExecutions(executions, exerciseId) {
   const own = executions.filter((e) => e.entry.exerciseId === exerciseId);
-  const lastStation = own.at(-1)?.entry.stationId ?? null;
-  return own.filter((e) => (e.entry.stationId ?? null) === lastStation && (e.entry.groupPosition ?? 1) < 2);
+  const last = own.at(-1)?.entry;
+  const lastStation = last?.stationId ?? null;
+  const lastGrip = last?.gripId ?? null;
+  return own.filter((e) => (e.entry.stationId ?? null) === lastStation && (e.entry.gripId ?? null) === lastGrip && (e.entry.groupPosition ?? 1) < 2);
 }
 
 // Verlauf einer Übung: Bestwert (1RM bzw. Stufen-Score), Leistungsindex, Plateau-Status

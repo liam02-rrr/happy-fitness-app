@@ -26,6 +26,7 @@ export function suggestionKey({ settings, exercise, entry, session, isFirstInGro
     repRanges: effective.repRanges ?? null,
     type: effective.type,
     station: entry.stationId ?? null,
+    grip: entry.gripId ?? null,
     groupPosition: entry.groupPosition ?? 1,
     feeling: session.feeling,
     illness: session.illness,
@@ -55,7 +56,7 @@ export function isFirstOverall(entry, entries) {
 }
 
 export async function suggestionFor({ exercise, entry, session, settings, isFirstInGroup, station = null, isFirstOverall: firstOverall = false, plateauStep = 0 }) {
-  const executions = await executionHistory(exercise.id, entry.groupPosition, session, entry.stationId ?? null);
+  const executions = await executionHistory(exercise.id, entry.groupPosition, session, entry.stationId ?? null, 6, exercise.useGrips ? (entry.gripId ?? null) : undefined);
   if (!executions.length) return null;
   const result = suggestExercise({
     exercise: withStation(exercise, station),
@@ -67,5 +68,6 @@ export async function suggestionFor({ exercise, entry, session, settings, isFirs
     bodyweightKg: await bodyweightOn(session.date),
     modifiers: [timeModeModifiers(session.timeMode, { isFirstOverall: firstOverall }), plateauModifiers(plateauStep)],
   });
+  if (result && executions[0].otherGrip) result.reason = [result.reason, 'Werte von anderem Griff'].filter(Boolean).join(' · ');
   return result;
 }

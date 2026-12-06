@@ -82,7 +82,7 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
         entry.equipmentChosen = true;
         await put('entries', entry);
       }
-      lastByEntry.set(entry.id, await lastExecution(entry.exerciseId, entry.groupPosition, session, entry.stationId ?? null, entry.gripId ?? null));
+      lastByEntry.set(entry.id, await lastExecution(entry.exerciseId, entry.groupPosition, session, entry.stationId ?? null, exercise?.useGrips ? (entry.gripId ?? null) : undefined));
       setsByEntry.set(entry.id, await getSets(entry.id));
     }
 
@@ -958,12 +958,19 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     rerender(index);
   }
 
-  // Griff wechseln geht jederzeit; „Letztes Mal“ zeigt dann bevorzugt diesen Griff
+  // Griff wechseln: eigene Historie je Griff. Vor dem ersten abgehakten Satz wird der Vorschlag
+  // für diesen Griff neu berechnet, danach wird der Griff nur noch mitgespeichert.
   async function chooseGrip(entry, gripId) {
+    if ((entry.gripId ?? null) === gripId) return;
     Object.assign(entry, { gripId, equipmentChosen: true });
     await put('entries', entry);
-    lastByEntry.set(entry.id, await lastExecution(entry.exerciseId, entry.groupPosition, session, entry.stationId ?? null, gripId));
-    rerender(unitIndexOf(entry));
+    const index = unitIndexOf(entry);
+    if (setsOf(entry).some((set) => set.done)) {
+      lastByEntry.set(entry.id, await lastExecution(entry.exerciseId, entry.groupPosition, session, entry.stationId ?? null, gripId));
+    } else {
+      await prepareUnit(units[index]);
+    }
+    rerender(index);
   }
 
   // Station oder Griff direkt im Training anlegen (Name genügt, Foto und Gewichte später in der Sammlung)
