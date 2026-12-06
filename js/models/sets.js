@@ -116,8 +116,9 @@ export function setsFromSuggestion(entry, suggestion) {
     setType: planned.setType,
     weight: planned.load?.weight ?? undefined,
     level: planned.load?.level ?? undefined,
-    seconds: planned.load?.seconds ?? undefined,
+    seconds: planned.load?.seconds ?? planned.seconds ?? undefined,
     reps: planned.reps ?? undefined,
+    hold: planned.hold || undefined,
     targetRir: planned.rir ?? undefined,
     rir: null,
     done: false,
@@ -138,6 +139,7 @@ export function initialSets(entry, last, settings) {
       level: set.level,
       reps: set.reps,
       seconds: set.seconds,
+      hold: set.hold || undefined,
       rir: null,
       done: false,
     }));
@@ -154,7 +156,7 @@ export function initialSets(entry, last, settings) {
   }));
 }
 
-// Kurzform eines Satzes für „Letztes Mal“, z. B. „40 × 8“, „S4 × 6“, „30 s“
+// Kurzform eines Satzes für „Letztes Mal“, z. B. „40 × 8“, „S4 × 6“, „30 s“, Halten „12 · 30 s“
 export function formatSet(set, exercise, formatNumber) {
   if (exercise.type === 'time') return set.seconds != null ? `${set.seconds} s` : '–';
   const load = Array.isArray(exercise.steps?.levels)
@@ -162,5 +164,6 @@ export function formatSet(set, exercise, formatNumber) {
     : exercise.type === 'bodyweight'
       ? (set.weight ? `KG+${formatNumber(set.weight)}` : 'KG')
       : (set.weight != null ? formatNumber(set.weight) : '–');
+  if (set.hold) return `${load} · ${set.seconds ?? '–'} s`;
   return `${load} × ${set.reps ?? '–'}`;
 }

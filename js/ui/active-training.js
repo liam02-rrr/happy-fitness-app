@@ -13,7 +13,7 @@ import { segmented, pills } from './controls.js';
 import { photoUrl } from './photo.js';
 import { formatDate, todayISO, plural } from './format.js';
 import { createRestTimer, unlockAudio } from './rest-timer.js';
-import { loadStepper, repsStepper, setSummary, typeBadge, rirPicker, usesLevelSteps } from './set-row.js';
+import { loadStepper, repsStepper, secondsStepper, setSummary, typeBadge, rirPicker, usesLevelSteps } from './set-row.js';
 import { MUSCLE_GROUPS, groupLabel } from '../models/muscles.js';
 import { listExercises, displayName, saveExercise } from '../models/exercises.js';
 import { listEquipment, optionsFor, withStation, displayNameWith, lastChoice, newEquipment, saveEquipment } from '../models/equipment.js';
@@ -209,7 +209,9 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     const source = before.find((s) => s.weight != null || s.level != null || s.seconds != null || s.reps != null);
     if (!source) return;
     const changes = {};
-    for (const key of ['weight', 'level', 'seconds', 'reps']) {
+    // Halten-Sätze haben Sekunden statt Wiederholungen
+    const timed = set.hold || exerciseOf(entry).type === 'time';
+    for (const key of ['weight', 'level', timed ? 'seconds' : 'reps']) {
       if (set[key] == null && source[key] != null) changes[key] = source[key];
     }
     if (Object.keys(changes).length) updateSet(entry, set, changes);
@@ -497,8 +499,9 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
       const missingLoad = exercise.type === 'time' ? set.seconds == null
         : usesLevelSteps(exercise) ? set.level == null
         : exercise.type === 'weight' || exercise.type === 'assisted' ? set.weight == null : false;
-      if (missingLoad || (exercise.type !== 'time' && set.reps == null)) {
-        toast(exercise.type === 'time' ? 'Bitte Sekunden eintragen.' : 'Bitte Gewicht/Stufe und Wiederholungen eintragen.', { variant: 'danger' });
+      const timed = exercise.type === 'time' || set.hold;
+      if (missingLoad || (timed ? set.seconds == null : set.reps == null)) {
+        toast(exercise.type === 'time' ? 'Bitte Sekunden eintragen.' : set.hold ? 'Bitte Gewicht/Stufe und Sekunden eintragen.' : 'Bitte Gewicht/Stufe und Wiederholungen eintragen.', { variant: 'danger' });
         return;
       }
       await applyAll({ done: true });
@@ -542,9 +545,25 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
           h('span', { class: 'complex-rep-name' }, memberExercise?.name ?? 'Bewegung'),
           repsStepper(target?.reps, (reps) => target && updateSet(member, target, { reps }), `Wiederholungen ${memberExercise?.name ?? ''}`));
       }));
+    } else if (exercise.type !== 'time' && set.hold) {
+      repsInputs = secondsStepper(set.seconds, settings, (seconds) => updateSet(lead, set, { seconds }));
     } else if (exercise.type !== 'time') {
       repsInputs = repsStepper(set.reps, (reps) => updateSet(lead, set, { reps }), 'Wiederholungen', exercise.unilateral);
     }
+
+    // Wiederholungen oder isometrisch halten (Gewicht + Sekunden), je Satz wählbar
+    const canHold = exercise.type !== 'time' && !isComplex && !set.dropFrom;
+    const modeSwitch = canHold && h('div', { class: 'set-mode' }, segmented([
+      { id: 'reps', label: 'Wdh.' },
+      { id: 'hold', label: 'Halten' },
+    ], set.hold ? 'hold' : 'reps', async (mode) => {
+      const hold = mode === 'hold';
+      if (hold === Boolean(set.hold)) return;
+      const before = sets.slice(0, sets.indexOf(set)).reverse();
+      const seconds = set.seconds ?? before.find((s) => s.hold && s.seconds != null)?.seconds ?? lastSet?.seconds ?? null;
+      await updateSet(lead, set, hold ? { hold: true, reps: null, seconds } : { hold: undefined, seconds: undefined, reps: set.reps ?? lastSet?.reps ?? null });
+      renderAll();
+    }));
 
     return h('section', { class: `tp-editor set-row is-open${set.done ? ' is-done' : ''} is-focus`, dataset: { setId: set.id } },
       h('div', { class: 'set-head' },
@@ -555,6 +574,7 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
       h('p', { class: 'set-last' }, lastSet
         ? ['Letztes Mal: ', h('span', { class: 'num' }, setSummary(lastSet, exercise, lastReps)), lastSet.rir != null ? ` · RIR ${lastSet.rir}` : '']
         : 'Letztes Mal: –'),
+      modeSwitch,
       h('div', { class: `set-inputs tp-inputs${repsInputs && !isComplex ? ' is-pair' : ''}` },
         loadStepper(set, exercise, settings, (changes) => applyAll(changes)), repsInputs),
       rirPicker(set.rir, (rir) => applyAll({ rir })));
@@ -574,7 +594,7 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
       const set = {
         id: newId(), entryId: member.id, index,
         setType: source?.setType === 'warmup' ? 'volume' : source?.setType ?? 'intense',
-        weight: source?.weight, level: source?.level, reps: source?.reps, seconds: source?.seconds,
+        weight: source?.weight, level: source?.level, reps: source?.reps, seconds: source?.seconds, hold: source?.hold || undefined,
         rir: null, done: false,
       };
       await saveSet(set);

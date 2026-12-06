@@ -3925,3 +3925,22 @@ button.set-badge {
 .pattern-group > .group-label {
   padding-inline: var(--space-1);
 }
+
+/* Satz-Editor: kleiner Umschalter Wdh. | Halten */
+.set-mode {
+  display: flex;
+  justify-content: flex-end;
+  margin-block: calc(var(--space-1) * -1);
+}
+
+.set-mode .segmented {
+  padding: 2px;
+  border-width: 0.5px;
+}
+
+.set-mode .segment {
+  flex: none;
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  font-size: var(--text-xs);
+}

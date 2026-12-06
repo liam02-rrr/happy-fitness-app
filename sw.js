@@ -25,6 +25,7 @@ const APP_FILES = [
   './js/algorithm/selection.js',
   './js/algorithm/volume.js',
   './js/algorithm/e1rm.js',
+  './js/algorithm/holds.js',
   './js/algorithm/jumps.js',
   './js/algorithm/loads.js',
   './js/algorithm/progression.js',

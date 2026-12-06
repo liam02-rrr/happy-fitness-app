@@ -5,6 +5,7 @@ import { estimateMinutes, targetMinutes, efficiency, shortenOptions, defaultSche
 import { sortForSelection, backPlusSuggestion, mobilitySuggestions, timeModeModifiers, sectionsByPattern, preselectIds, missingCorePatterns } from '../js/algorithm/selection.js';
 import { PATTERNS } from '../js/models/patterns.js';
 import { byGrip } from '../js/models/sets.js';
+import { holdSuggestion, mergeHolds } from '../js/algorithm/holds.js';
 import { suggestExercise } from '../js/algorithm/progression.js';
 import { MUSCLES } from '../js/models/muscles.js';
 import { DEFAULT_SETTINGS as S } from '../js/models/settings.js';
@@ -18,6 +19,22 @@ const intenseSession = (weight, reps) => [set('warmup', weight / 2, 12), set('vo
 const execution = (date, weight, reps, extra = {}) => ({ date, sets: intenseSession(weight, reps), feeling: 'normal', illness: 'none', ...extra });
 
 export default {
+  'Halten: gleiche Last, Ziel längste Zeit, + Zeitschritt wenn alle erreicht; ersetzt Intensivsätze'(assert) {
+    const hold = (weight, seconds) => set('intense', weight, null, { hold: true, seconds });
+    assert.equal(holdSuggestion([set('intense', 10, 12)], S), null);
+    const up = holdSuggestion([set('volume', 10, 12), hold(12, 30)], S);
+    assert.equal(up.seconds, 30 + S.timeStep);
+    assert.equal(up.raised, true);
+    assert.equal(up.sets[0].load.weight, 12);
+    assert.equal(up.sets[0].hold, true);
+    const same = holdSuggestion([hold(12, 30), hold(12, 25)], S);
+    assert.equal(same.seconds, 30);
+    assert.equal(same.raised, false);
+    const planned = [{ setType: 'warmup' }, { setType: 'volume' }, { setType: 'intense' }, { setType: 'intense' }, { setType: 'intense' }];
+    assert.deepEqual(mergeHolds(planned, up).map((s) => (s.hold ? 'H' : s.setType[0])), ['w', 'v', 'i', 'i', 'H']);
+    assert.deepEqual(mergeHolds([{ setType: 'intense' }], same).map((s) => (s.hold ? 'H' : s.setType[0])), ['i', 'H', 'H']);
+  },
+
   'Historie: Griff trennt, Rückfall auf anderen Griff markiert'(assert) {
     const entries = [{ id: 'a', gripId: 'eng' }, { id: 'b', gripId: 'breit' }, { id: 'c', gripId: null }];
     assert.deepEqual(byGrip(entries, 'breit'), { list: [entries[1]], otherGrip: false });
@@ -221,12 +238,13 @@ export default {
     const csv = buildCsv([{
       date: '2026-11-02',
       base: { name: 'Latziehen', muscleGroup: 'back' },
-      entry: { stationId: 's1', groupType: 'superset', note: 'eng; tief' },
-      sets: [set('intense', 52.5, 8), { ...set('drop', 40, 6), dropFrom: 'x' }],
-    }], new Map([['s1', { name: 'Phoenix' }]]));
+      entry: { stationId: 's1', gripId: 'g1', groupType: 'superset', note: 'eng; tief' },
+      sets: [set('intense', 52.5, 8), { ...set('drop', 40, 6), dropFrom: 'x' }, set('intense', 50, null, { hold: true, seconds: 30 })],
+    }], new Map([['s1', { name: 'Phoenix' }], ['g1', { name: 'Breit' }]]));
     const lines = csv.replace('\uFEFF', '').trim().split('\r\n');
     assert.equal(lines[0], CSV_COLUMNS.join(';'));
-    assert.equal(lines[1], '2026-11-02;Latziehen;Phoenix;Rücken;Superset;1;Intensiv;52,5;;;8;1;;"eng; tief"');
-    assert.equal(lines[2], '2026-11-02;Latziehen;Phoenix;Rücken;Superset;1;Drop;40;;;6;1;ja;');
+    assert.equal(lines[1], '2026-11-02;Latziehen;Phoenix;Breit;Rücken;Superset;1;Intensiv;52,5;;;8;1;;;"eng; tief"');
+    assert.equal(lines[2], '2026-11-02;Latziehen;Phoenix;Breit;Rücken;Superset;1;Drop;40;;;6;1;ja;;');
+    assert.equal(lines[3], '2026-11-02;Latziehen;Phoenix;Breit;Rücken;Superset;2;Intensiv;50;;30;;1;;ja;');
   },
 };
