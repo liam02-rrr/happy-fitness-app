@@ -348,7 +348,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
         : [];
       const pct = Math.min(100, (minutes / Math.max(target, minutes)) * 100);
       durationBox.classList.toggle('is-over', over);
-      durationBox.replaceChildren(
+      durationBox.replaceChildren(...[
         h('div', { class: 'duration-head' },
           h('span', { class: 'duration-value num' }, `≈ ${minutes}`, h('small', {}, ' min')),
           h('span', { class: 'meta' }, `Ziel ${target} min`)),
@@ -358,7 +358,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
           type: 'button',
           class: 'duration-option',
           onclick: () => applyShortening(option.key),
-        }, h('span', {}, option.label), h('span', { class: 'meta num' }, `≈ ${option.minutes} min`)))));
+        }, h('span', {}, option.label), h('span', { class: 'meta num' }, `≈ ${option.minutes} min`))))].filter(Boolean));
     }
 
     function applyShortening(key) {

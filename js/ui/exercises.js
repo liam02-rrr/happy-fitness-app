@@ -116,6 +116,15 @@ export function renderExercises(section) {
     return el;
   }
 
+  // Für welche Übungen ein Gerät eingetragen ist (gleiche Namen wie „Phoenix“ unterscheiden)
+  function usedBy(item) {
+    const names = exercises
+      .filter((exercise) => !exercise.archived && ((item.kind === 'grip' ? exercise.gripIds : exercise.stationIds) ?? []).includes(item.id))
+      .map((exercise) => exercise.name)
+      .sort((a, b) => a.localeCompare(b, 'de'));
+    return names.length ? names.join(', ') : null;
+  }
+
   // Geräte-Sammlung: Stationen und Griffe
   function renderEquipment() {
     const query = state.query;
@@ -133,7 +142,7 @@ export function renderExercises(section) {
               h('span', { class: 'variant-thumb', style: url ? `background-image: url("${url}")` : null }, url ? null : item.name.charAt(0).toUpperCase()),
               h('span', { class: 'variant-text' },
                 h('span', { class: 'variant-name' }, item.name),
-                h('span', { class: 'variant-summary' }, [kind.id === 'station' ? recordingSummary(item) : null, item.archived ? 'archiviert' : null, item.setupNotes].filter(Boolean).join(' · '))),
+                h('span', { class: 'variant-summary' }, [usedBy(item), kind.id === 'station' ? recordingSummary(item) : null, item.archived ? 'archiviert' : null, item.setupNotes].filter(Boolean).join(' · '))),
               h('span', { class: 'variant-recording-action' }, '›'));
           })
           : h('p', { class: 'hint' }, `Noch keine ${kind.label}. ${kind.hint}.`));

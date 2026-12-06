@@ -1,5 +1,5 @@
-// Screenshots der Übungsauswahl nach Bewegungsmuster (Testdaten mit zugeordneten Mustern)
-// Aufruf: SHOTS=<Ordner> node tests/e2e/pattern-preview.js
+// Übungsauswahl nach Bewegungsmuster: Vorauswahl, Tauschen, Hinweis „fehlt noch“, Übungsliste nach Muster
+// Aufruf: node tests/e2e/pattern.test.js (Screenshots mit SHOTS=<Ordner>)
 const path = require('path');
 const { BASE, launch, ok, importNotes, finish } = require('./helpers.js');
 
@@ -25,7 +25,7 @@ const PATTERN_BY_NAME = {
 
 (async () => {
   const { browser, page, errors } = await launch();
-  const shot = (name) => page.screenshot({ path: path.join(process.env.SHOTS || '/tmp', `${name}.png`) });
+  const shot = (name) => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) });
   await importNotes(page);
   await page.evaluate(async (map) => {
     const { listExercises, saveExercise } = await import('/js/models/exercises.js');
