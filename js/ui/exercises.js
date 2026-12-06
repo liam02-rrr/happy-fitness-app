@@ -5,8 +5,12 @@ import { segmented, pills } from './controls.js';
 import { photoUrl } from './photo.js';
 import { daysAgoLabel } from './format.js';
 import { openExerciseEditor } from './exercise-editor.js';
+import { openExerciseDetail } from './exercise-detail.js';
+import { bodyMap } from './body-map.js';
+import { loadAnalytics, exerciseSeries } from '../models/analytics.js';
+import { muscleShares } from '../algorithm/volume.js';
 import { CATEGORIES, listExercises } from '../models/exercises.js';
-import { MUSCLE_GROUPS, groupLabel } from '../models/muscles.js';
+import { MUSCLE_GROUPS, MUSCLES, groupLabel } from '../models/muscles.js';
 import { lastDoneByExercise } from '../models/sessions.js';
 import { EQUIPMENT_KINDS, listEquipment } from '../models/equipment.js';
 import { openEquipmentEditor, recordingSummary } from './equipment-editor.js';
@@ -19,6 +23,7 @@ export function renderExercises(section) {
   let exercises = [];
   let equipment = [];
   let lastDone = new Map();
+  let trends = new Map();
   const EQUIPMENT = 'equipment';
 
   const list = h('div', { class: 'exercise-list' });
@@ -80,16 +85,32 @@ export function renderExercises(section) {
       type: 'button',
       class: `exercise-card${url ? ' has-photo' : ''}${exercise.archived ? ' is-archived' : ''}`,
       style: url ? `background-image: url("${url}")` : null,
-      onclick: () => openEditor(exercise),
+      onclick: () => openExerciseDetail(exercise, { onChanged: refresh }),
     },
-      h('span', { class: `chip${last ? '' : ' chip-new'}` }, last ? daysAgoLabel(last) : 'Neu'),
+      h('span', { class: `chip${last ? '' : ' chip-new'}` }, last ? daysAgoLabel(last) : 'Neu', trendMark(trends.get(exercise.id))),
+      exercise.category === 'strength' && miniMap(exercise),
       exercise.archived && h('span', { class: 'chip chip-archived' }, 'Archiviert'),
-      !url && h('span', { class: 'exercise-card-initial', 'aria-hidden': 'true' }, exercise.name.charAt(0).toUpperCase()),
+      !url && exercise.category !== 'strength' && h('span', { class: 'exercise-card-initial', 'aria-hidden': 'true' }, exercise.name.charAt(0).toUpperCase()),
       h('span', { class: 'exercise-card-text' },
         h('span', { class: 'exercise-card-name' }, exercise.name),
         h('span', { class: 'exercise-card-meta' }, [exercise.useStations ? 'Station wählbar' : exercise.location, exercise.useGrips ? 'Griff wählbar' : null, groupLabel(exercise.muscleGroup)].filter(Boolean).join(' · '))
       )
     );
+  }
+
+  // Kleiner Trendpfeil: letzter Bestwert gegenüber dem davor
+  function trendMark(trend) {
+    if (trend == null) return null;
+    const [symbol, name] = trend > 0 ? ['▲', 'up'] : trend < 0 ? ['▼', 'down'] : ['●', 'same'];
+    return h('span', { class: `trend trend-${name}`, 'aria-label': { up: 'Trend steigend', down: 'Trend fallend', same: 'Trend gleich' }[name] }, ` ${symbol}`);
+  }
+
+  // Muskelanzeige: Mini-Körperkarte aus dem Spürgefühl
+  function miniMap(exercise) {
+    const levels = new Map([...muscleShares(exercise, MUSCLES)].map(([id, share]) => [id, share >= 1 ? 4 : 2]));
+    const el = bodyMap({ levels, size: 'sm', captions: false });
+    el.classList.add('exercise-card-map');
+    return el;
   }
 
   // Geräte-Sammlung: Stationen und Griffe
@@ -158,6 +179,15 @@ export function renderExercises(section) {
 
   async function refresh() {
     [exercises, lastDone, equipment] = await Promise.all([listExercises(), lastDoneByExercise(), listEquipment()]);
+    renderList();
+    // Trends danach nachladen, damit die Liste sofort da ist
+    const analytics = await loadAnalytics();
+    trends = new Map(exercises.map((exercise) => {
+      const points = exerciseSeries(analytics, exercise.id).points.filter((p) => p.value != null);
+      if (points.length < 2) return [exercise.id, null];
+      const [before, last] = points.slice(-2).map((p) => p.value);
+      return [exercise.id, Math.abs(last - before) < before * 0.005 ? 0 : Math.sign(last - before)];
+    }));
     renderList();
   }
 

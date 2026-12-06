@@ -55,6 +55,13 @@ export async function createBackupFile() {
 // Muss direkt nach einem Tipp aufgerufen werden (iOS erlaubt das Teilen-Menü sonst nicht),
 // deshalb wird die Datei vorher mit createBackupFile() erstellt.
 export async function shareBackupFile(file) {
+  if (!(await shareFile(file))) return false;
+  await updateSettings({ lastBackupAt: new Date().toISOString() });
+  return true;
+}
+
+// Datei teilen (iOS-Teilen-Menü) oder herunterladen. false = abgebrochen.
+export async function shareFile(file) {
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });
@@ -70,8 +77,6 @@ export async function shareBackupFile(file) {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-
-  await updateSettings({ lastBackupAt: new Date().toISOString() });
   return true;
 }
 

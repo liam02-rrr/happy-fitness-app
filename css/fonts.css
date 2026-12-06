@@ -1,0 +1,25 @@
+/* Schriften lokal aus vendor/fonts (offline, kein CDN). Alle drei unter SIL Open Font License 1.1.
+   Auswahl unter Einstellungen → Darstellung, die Zuordnung steht in css/tokens.css (data-font). */
+@font-face {
+  font-family: 'Inter';
+  src: url('../vendor/fonts/inter.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Manrope';
+  src: url('../vendor/fonts/manrope.woff2') format('woff2');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Geist';
+  src: url('../vendor/fonts/geist.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}

@@ -66,10 +66,13 @@ const { BASE, launch, ok, importNotes, startSession, exerciseId, openTraining, g
   ok(bg === 'rgb(243, 237, 227)', 'Heller Hintergrund ' + bg);
   await page.reload(); await page.waitForSelector('.theme-option');
   ok(await page.evaluate(() => document.documentElement.dataset.theme) === 'terra', 'Schema bleibt nach Neuladen');
-  ok(await page.evaluate(async () => (await (await import('/js/models/settings.js')).getSettings()).theme) === 'terra', 'Schema in den Einstellungen gespeichert');
+  ok(await page.evaluate(async () => (await (await import('/js/models/settings.js')).getSettings()).colorTheme) === 'terra', 'Schema in den Einstellungen gespeichert');
   await page.click('.theme-option[data-theme="dark"]');
   await page.waitForTimeout(200);
-  ok(await page.evaluate(() => !document.documentElement.dataset.theme), 'Zurück auf Dunkel');
+  ok(await page.evaluate(() => document.documentElement.dataset.theme) === 'dark', 'Zurück auf Dunkel');
+  await page.click('.theme-option[data-theme="sage"]');
+  await page.waitForTimeout(300);
+  ok(await page.evaluate(() => !document.documentElement.dataset.theme), 'Zurück auf Salbei (Standard)');
 
   ok(!(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)), 'Kein seitliches Scrollen');
   finish(errors);

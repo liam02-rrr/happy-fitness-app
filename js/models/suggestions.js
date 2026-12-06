@@ -5,6 +5,9 @@ import { executionHistory } from './sets.js';
 import { withStation } from './equipment.js';
 import { getAll } from '../db.js';
 import { SETTINGS_SCHEMA, readSetting } from './settings.js';
+import { loadAnalytics, exerciseSeries } from './analytics.js';
+import { timeModeModifiers } from '../algorithm/selection.js';
+import { plateauModifiers } from '../algorithm/plateau.js';
 
 const THRESHOLD_KEYS = SETTINGS_SCHEMA.flatMap((group) => group.items.map((item) => item.key));
 
@@ -15,7 +18,7 @@ export async function bodyweightOn(date) {
 }
 
 // Ändert sich etwas davon, wird ein noch nicht begonnener Vorschlag neu berechnet
-export function suggestionKey({ settings, exercise, entry, session, isFirstInGroup, station = null }) {
+export function suggestionKey({ settings, exercise, entry, session, isFirstInGroup, station = null, isFirstOverall = false, plateauStep = 0 }) {
   const effective = withStation(exercise, station);
   return JSON.stringify({
     thresholds: THRESHOLD_KEYS.map((key) => readSetting(settings, key)),
@@ -27,6 +30,9 @@ export function suggestionKey({ settings, exercise, entry, session, isFirstInGro
     feeling: session.feeling,
     illness: session.illness,
     first: isFirstInGroup,
+    timeMode: session.timeMode ?? 'normal',
+    firstOverall: isFirstOverall,
+    plateauStep,
   });
 }
 
@@ -37,7 +43,18 @@ export function isFirstOfGroup(entry, entries, exerciseById) {
   return first?.id === entry.id;
 }
 
-export async function suggestionFor({ exercise, entry, session, settings, isFirstInGroup, station = null }) {
+// Plateau-Stufe je Übung (SPEC 7.7) aus allen abgeschlossenen Trainings, einmal pro Training berechnet
+export async function plateauSteps() {
+  const analytics = await loadAnalytics();
+  return new Map(analytics.exercises.map((exercise) => [exercise.id, exerciseSeries(analytics, exercise.id).plateau.step ?? 0]));
+}
+
+// Erste Übung des ganzen Trainings? (Zeitmodus „lang“: +1 Intensivsatz, SPEC 7.10)
+export function isFirstOverall(entry, entries) {
+  return Math.min(...entries.map((e) => e.order ?? 0)) === (entry.order ?? 0);
+}
+
+export async function suggestionFor({ exercise, entry, session, settings, isFirstInGroup, station = null, isFirstOverall: firstOverall = false, plateauStep = 0 }) {
   const executions = await executionHistory(exercise.id, entry.groupPosition, session, entry.stationId ?? null);
   if (!executions.length) return null;
   const result = suggestExercise({
@@ -48,6 +65,7 @@ export async function suggestionFor({ exercise, entry, session, settings, isFirs
     readiness: { feeling: session.feeling, illness: session.illness },
     isFirstInGroup,
     bodyweightKg: await bodyweightOn(session.date),
+    modifiers: [timeModeModifiers(session.timeMode, { isFirstOverall: firstOverall }), plateauModifiers(plateauStep)],
   });
   return result;
 }

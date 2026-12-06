@@ -1,16 +1,30 @@
-// Tab „Training“ (SPEC.md, Abschnitt 6.2): Tage seit je Muskelgruppe, Training starten oder fortsetzen.
-// Die Körperkarte „Erholung“ kommt in Phase 3.
+// Tab „Training“ (SPEC.md, Abschnitt 6.2): Körperkarte „Erholung“, Tage seit je Muskelgruppe,
+// Aktivität der letzten Tage, Backup-Erinnerung, Training starten oder fortsetzen.
 import { h, icon } from './dom.js';
 import { icons } from './icons.js';
-import { daysSince, formatDate } from './format.js';
+import { daysSince, formatDate, todayISO } from './format.js';
 import { openTrainingFlow } from './training-flow.js';
 import { openActiveTraining } from './active-training.js';
+import { bodyMap } from './body-map.js';
 import { MUSCLE_GROUPS, groupLabel } from '../models/muscles.js';
-import { listExercises } from '../models/exercises.js';
-import { getActiveSession, lastDoneByExercise } from '../models/sessions.js';
+import { getActiveSession } from '../models/sessions.js';
+import { loadAnalytics, lastTrained, volumeNow } from '../models/analytics.js';
+import { hardSetCount, inWindow } from '../algorithm/volume.js';
 
-// Nur für die Anzeige: ab wie vielen Tagen eine Kachel heller wird (frisch = gedimmt, lange her = hell)
-const RECOVERY_LEVELS = [2, 4, 7];
+// Nur für die Anzeige: ab wie vielen Tagen eine Stufe heller wird (frisch = gedimmt, lange her = kräftig)
+const RECOVERY_DAYS = [2, 4, 6, 8];
+
+export function greeting(now = new Date()) {
+  const hour = now.getHours();
+  if (hour < 11) return 'Guten Morgen';
+  if (hour < 18) return 'Guten Tag';
+  return 'Guten Abend';
+}
+
+export function recoveryLevel(days) {
+  if (days == null) return 0;
+  return 1 + RECOVERY_DAYS.filter((threshold) => days >= threshold).length;
+}
 
 export function renderTraining(section) {
   const content = h('div', { class: 'stack' });
@@ -18,18 +32,16 @@ export function renderTraining(section) {
   section.append(content, cta);
 
   async function refresh() {
-    const [exercises, lastDone, active] = await Promise.all([listExercises(), lastDoneByExercise(), getActiveSession()]);
+    section.querySelector('.screen-eyebrow').textContent = greeting();
+    const [analytics, active] = await Promise.all([loadAnalytics(), getActiveSession()]);
+    const { muscles, groups } = lastTrained(analytics.executions);
 
-    // Letztes Training je Muskelgruppe aus den Übungen berechnen
-    const lastByGroup = new Map();
-    for (const exercise of exercises) {
-      const date = lastDone.get(exercise.id);
-      if (date && (!lastByGroup.has(exercise.muscleGroup) || date > lastByGroup.get(exercise.muscleGroup))) {
-        lastByGroup.set(exercise.muscleGroup, date);
-      }
-    }
-
-    content.replaceChildren(...[active && activeCard(active), recoveryCard(lastByGroup)].filter(Boolean));
+    content.replaceChildren(...[
+      backupReminder(analytics),
+      active && activeCard(active),
+      recoveryCard(muscles, groups),
+      activityCard(analytics),
+    ].filter(Boolean));
 
     cta.replaceChildren(icon(icons.play), active ? 'Training fortsetzen' : 'Training starten');
     cta.onclick = () => (active
@@ -45,23 +57,61 @@ export function renderTraining(section) {
     );
   }
 
-  function recoveryCard(lastByGroup) {
+  // Backup-Erinnerung (SPEC 6.6): letztes Backup älter als backupReminderDays (nur wenn es Trainings gibt)
+  function backupReminder({ settings, sessions }) {
+    if (!sessions.length) return null;
+    const days = settings.lastBackupAt ? daysSince(settings.lastBackupAt) : null;
+    if (days != null && days < settings.backupReminderDays) return null;
+    return h('button', { type: 'button', class: 'card reminder-card', onclick: () => { location.hash = 'settings'; } },
+      h('span', { class: 'icon-chip icon-chip-warning' }, icon(icons.shield)),
+      h('span', { class: 'reminder-text' },
+        h('span', { class: 'card-title' }, 'Zeit für ein Backup'),
+        h('span', { class: 'card-text' }, days == null ? 'Du hast noch nie ein Backup gespeichert.' : `Letztes Backup vor ${days} Tagen.`)),
+      h('span', { class: 'reminder-arrow', 'aria-hidden': 'true' }, '›'));
+  }
+
+  function recoveryCard(muscles, groups) {
+    const levels = new Map([...muscles].map(([id, date]) => [id, recoveryLevel(daysSince(date))]));
+    return h('section', { class: 'card recovery-card' },
+      h('div', { class: 'card-header' },
+        h('h2', { class: 'card-title' }, 'Erholung'),
+        h('span', { class: 'meta' }, 'nach Tagen seit Training')),
+      bodyMap({ levels }),
+      h('div', { class: 'bm-legend' }, 'frisch trainiert', h('span', { class: 'bm-scale', 'aria-hidden': 'true' }, Array.from({ length: 6 }, () => h('span'))), 'erholt'),
+      h('div', { class: 'days-chips' }, MUSCLE_GROUPS.map((group) => {
+        const date = groups.get(group.id);
+        const days = date ? daysSince(date) : null;
+        return h('span', { class: `days-chip recovery-${recoveryLevel(days)}` },
+          h('span', { class: 'days-chip-value num' }, days == null ? '–' : String(days)),
+          h('span', { class: 'days-chip-label' }, group.label));
+      })));
+  }
+
+  // Aktivität im Volumen-Fenster (Referenz: „Weekly Activity“)
+  function activityCard(analytics) {
+    const { executions, sessions, settings } = analytics;
+    const today = todayISO();
+    const windowDays = settings.volumeWindowDays;
+    const recent = executions.filter((e) => inWindow(e.date, today, windowDays));
+    const trainings = sessions.filter((s) => inWindow(s.date, today, windowDays)).length;
+    const hardSets = recent.reduce((sum, e) => sum + hardSetCount(e.sets), 0);
+    const volume = volumeNow(analytics, today);
+    const inTarget = MUSCLE_GROUPS.filter((g) => {
+      const value = volume.groups.get(g.id) ?? 0;
+      return value >= settings.volumeTargetMin && value <= settings.volumeTargetMax;
+    }).length;
+    const tile = (iconMarkup, value, label) => h('div', { class: 'stat-tile' },
+      h('span', { class: 'stat-tile-icon' }, icon(iconMarkup)),
+      h('span', { class: 'stat-value' }, String(value)),
+      h('span', { class: 'stat-label' }, label));
     return h('section', { class: 'card' },
       h('div', { class: 'card-header' },
-        h('span', { class: 'icon-chip' }, icon(icons.history)),
-        h('h2', { class: 'card-title' }, 'Tage seit')
-      ),
-      h('div', { class: 'recovery-grid' }, MUSCLE_GROUPS.map((group) => {
-        const date = lastByGroup.get(group.id);
-        const days = date ? daysSince(date) : null;
-        const level = days == null ? 'none' : RECOVERY_LEVELS.filter((threshold) => days >= threshold).length;
-        return h('div', { class: `recovery-tile recovery-${level}` },
-          h('span', { class: 'recovery-days num' }, days == null ? '–' : String(days)),
-          h('span', { class: 'recovery-label' }, group.label)
-        );
-      })),
-      h('p', { class: 'hint' }, 'Hell = lange nicht trainiert, gedimmt = frisch trainiert.')
-    );
+        h('h2', { class: 'card-title' }, 'Deine Aktivität'),
+        h('span', { class: 'meta' }, `letzte ${windowDays} Tage`)),
+      h('div', { class: 'stat-tiles' },
+        tile(icons.training, trainings, trainings === 1 ? 'Training' : 'Trainings'),
+        tile(icons.stats, hardSets, 'harte Sätze'),
+        tile(icons.check, `${inTarget}/${MUSCLE_GROUPS.length}`, 'Gruppen im Ziel')));
   }
 
   refresh();

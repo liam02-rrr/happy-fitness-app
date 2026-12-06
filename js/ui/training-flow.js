@@ -8,15 +8,18 @@ import { toast } from './toast.js';
 import { segmented, pills, formSection } from './controls.js';
 import { photoUrl } from './photo.js';
 import { daysAgoLabel, todayISO } from './format.js';
-import { MUSCLE_GROUPS, groupLabel } from '../models/muscles.js';
+import { MUSCLE_GROUPS, MUSCLES, groupLabel } from '../models/muscles.js';
 import { listExercises, displayName } from '../models/exercises.js';
 import { TIME_MODES, FEELINGS, ILLNESS, GROUP_TYPES, startSession, lastDoneByExercise } from '../models/sessions.js';
 import { getSettings } from '../models/settings.js';
-import { suggestionFor } from '../models/suggestions.js';
+import { suggestionFor, plateauSteps } from '../models/suggestions.js';
+import { sortForSelection, backPlusSuggestion, mobilitySuggestions } from '../algorithm/selection.js';
+import { efficiency, estimateMinutes, targetMinutes, defaultScheme, shortenOptions } from '../algorithm/duration.js';
+import { plateauAction } from '../algorithm/plateau.js';
 import { listEquipment, lastChoice, optionsFor } from '../models/equipment.js';
 
 export async function openTrainingFlow({ onStarted, backfill = false }) {
-  const [exercises, lastDone] = await Promise.all([listExercises(), lastDoneByExercise()]);
+  const [exercises, lastDone, settings, plateauByExercise] = await Promise.all([listExercises(), lastDoneByExercise(), getSettings(), plateauSteps()]);
   const byId = new Map(exercises.map((exercise) => [exercise.id, exercise]));
 
   const setup = { muscleGroups: [], timeMode: 'normal', feeling: 'normal', illness: 'none', date: todayISO() };
@@ -78,10 +81,15 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
     const inGroups = active.filter((exercise) => exercise.category === 'strength' && setup.muscleGroups.includes(exercise.muscleGroup));
     const others = active.filter((exercise) => !inGroups.includes(exercise));
 
-    const done = inGroups.filter((exercise) => lastDone.has(exercise.id))
-      .sort((a, b) => lastDone.get(a.id).localeCompare(lastDone.get(b.id)));
-    const fresh = inGroups.filter((exercise) => !lastDone.has(exercise.id))
-      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    // Kurz: effizienteste Übungen zuerst (harte Sätze × Muskelanteil pro Minute, SPEC 7.10)
+    const { done, fresh } = sortForSelection(inGroups, lastDone, {
+      timeMode: setup.timeMode,
+      efficiencyOf: (exercise) => efficiency(exercise, MUSCLES, settings),
+    });
+    // Vorschläge: Rücken-Plus aus einer nicht gewählten Gruppe und passende Mobility (SPEC 7.9)
+    const backPlus = backPlusSuggestion(active, setup.muscleGroups, lastDone);
+    const mobility = mobilitySuggestions(active, setup.muscleGroups, setup.timeMode, lastDone, MUSCLES);
+    const suggested = [backPlus, ...mobility].filter(Boolean);
 
     const cards = new Map();
     const refreshBadges = () => {
@@ -111,6 +119,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
         onclick: () => toggle(exercise.id),
       },
         h('span', { class: 'pick-badge', 'aria-hidden': 'true' }),
+        plateauByExercise.get(exercise.id) >= 1 && h('span', { class: 'pick-flag' }, `Plateau ${plateauByExercise.get(exercise.id)}`),
         !url && h('span', { class: 'exercise-card-initial', 'aria-hidden': 'true' }, exercise.name.charAt(0).toUpperCase()),
         h('span', { class: 'exercise-card-text' },
           h('span', { class: 'pick-name' }, exercise.name),
@@ -128,13 +137,19 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
         h('p', { class: 'card-title' }, 'Keine Übungen in diesen Gruppen'),
         h('p', { class: 'card-text' }, 'Lege sie im Tab „Übungen“ an oder wähle unten aus weiteren Übungen.')));
     }
-    if (done.length) parts.push(formSection('Längste Pause zuerst', grid(done)));
+    if (done.length) parts.push(formSection(setup.timeMode === 'short' ? 'Effizienteste zuerst' : 'Längste Pause zuerst', grid(done)));
     if (fresh.length) parts.push(formSection('Neu', grid(fresh)));
-    if (others.length) {
+    if (suggested.length) {
+      parts.push(formSection('Vorschläge', h('div', {},
+        h('p', { class: 'hint' }, [backPlus && 'Rücken-Plus: der Rücken bekommt immer etwas ab', mobility.length && 'Mobility passend zu deinen Gruppen'].filter(Boolean).join(' · ')),
+        grid(suggested))));
+    }
+    const rest = others.filter((exercise) => !suggested.includes(exercise));
+    if (rest.length) {
       parts.push(h('details', { class: 'more-exercises' },
-        h('summary', {}, `Weitere Übungen (${others.length})`),
+        h('summary', {}, `Weitere Übungen (${rest.length})`),
         h('p', { class: 'hint' }, 'Andere Muskelgruppen und Mobility'),
-        grid(others.sort((a, b) => a.name.localeCompare(b.name, 'de')))
+        grid(rest.sort((a, b) => a.name.localeCompare(b.name, 'de')))
       ));
     }
     queueMicrotask(refreshBadges);
@@ -151,6 +166,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
   // Schritt 3: Reihenfolge per Ziehen, Übungen zu Superset oder Komplex verbinden
   function renderPlan() {
     const list = h('div', { class: 'plan-list' });
+    const durationBox = h('section', { class: 'card duration-card' });
 
     const startButton = backfill
       ? h('button', { type: 'button', class: 'btn btn-primary btn-block', onclick: start }, 'Weiter zum Eintragen')
@@ -229,7 +245,68 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
         }
       });
       list.replaceChildren(...children);
+      drawDuration();
       showReasons();
+    }
+
+    // Geschätzte Dauer gegen das Zeitziel (SPEC 7.10), mit Vorschlägen zum Kürzen
+    function planUnits(plan = blocks) {
+      const seen = new Set();
+      return plan.map((block) => ({
+        kind: block.exerciseIds.length > 1 ? block.type : 'single',
+        members: block.exerciseIds.map((id) => {
+          const exercise = byId.get(id);
+          const warmup = exercise.category === 'strength' && !seen.has(exercise.muscleGroup);
+          seen.add(exercise.muscleGroup);
+          const timeDelta = setup.timeMode === 'short' ? -1 : 0;
+          const plateau = plateauByExercise.get(id) ?? 0;
+          const plateauDelta = plateau === 1 ? 1 : plateau >= 3 ? -1 : 0;
+          const intenseSets = Math.max(1, settings.intenseSets + timeDelta + plateauDelta);
+          const sets = exercise.category === 'mobility'
+            ? [{ setType: 'volume' }, { setType: 'volume' }]
+            : defaultScheme(settings, { warmup, intenseSets });
+          return { exercise, sets: sets.map((set, index) => ({ ...set, id: `${id}-${index}` })) };
+        }),
+      }));
+    }
+
+    function drawDuration() {
+      const units = planUnits();
+      const minutes = estimateMinutes(units, settings);
+      const target = targetMinutes(setup.timeMode, settings);
+      const over = minutes > target;
+      const options = over
+        ? shortenOptions(units, settings, target).filter((option) => option.key !== 'fewerSets' || setup.timeMode !== 'short').slice(0, 3)
+        : [];
+      const pct = Math.min(100, (minutes / Math.max(target, minutes)) * 100);
+      durationBox.classList.toggle('is-over', over);
+      durationBox.replaceChildren(
+        h('div', { class: 'duration-head' },
+          h('span', { class: 'duration-value num' }, `≈ ${minutes}`, h('small', {}, ' min')),
+          h('span', { class: 'meta' }, `Ziel ${target} min`)),
+        h('div', { class: 'duration-track' }, h('span', { class: 'duration-fill', style: `width:${pct.toFixed(1)}%` })),
+        over && h('p', { class: 'duration-warning' }, `Etwa ${minutes - target} min über deinem Zeitziel.`),
+        options.length > 0 && h('div', { class: 'duration-options' }, options.map((option) => h('button', {
+          type: 'button',
+          class: 'duration-option',
+          onclick: () => applyShortening(option.key),
+        }, h('span', {}, option.label), h('span', { class: 'meta num' }, `≈ ${option.minutes} min`)))));
+    }
+
+    function applyShortening(key) {
+      if (key === 'dropLast') {
+        blocks.pop();
+      } else if (key === 'superset') {
+        const singles = blocks.filter((block) => block.exerciseIds.length === 1);
+        const [a, b] = singles;
+        const at = blocks.indexOf(a);
+        blocks = blocks.filter((block) => block !== a && block !== b);
+        blocks.splice(at, 0, { type: 'superset', exerciseIds: [...a.exerciseIds, ...b.exerciseIds] });
+      } else if (key === 'fewerSets') {
+        setup.timeMode = 'short';
+        toast('Zeitmodus auf „Kurz“ gestellt: 1 Intensivsatz weniger je Übung', { variant: 'success' });
+      }
+      draw();
     }
 
     // Vorschlag je Übung mit Begründung in einem Satz (Algorithmus SPEC 7); gerechnet mit der
@@ -237,8 +314,9 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
     let reasonRun = 0;
     async function showReasons() {
       const run = ++reasonRun;
-      const [settings, equipment] = await Promise.all([getSettings(), listEquipment()]);
-      const sessionLike = { id: 'planung', date: setup.date ?? todayISO(), feeling: setup.feeling, illness: setup.illness };
+      const equipment = await listEquipment();
+      const sessionLike = { id: 'planung', date: setup.date ?? todayISO(), feeling: setup.feeling, illness: setup.illness, timeMode: setup.timeMode };
+      let firstOverall = true;
       const seenGroups = new Set();
       for (const block of blocks) {
         for (const [position, id] of block.exerciseIds.entries()) {
@@ -252,12 +330,15 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
           const stationId = options.some((item) => item.id === choice.stationId) ? choice.stationId : options.length === 1 ? options[0].id : null;
           const station = equipment.find((item) => item.id === stationId) ?? null;
           const entry = { exerciseId: id, groupPosition: grouped ? position + 1 : 1, stationId };
-          const suggestion = await suggestionFor({ exercise, entry, session: sessionLike, settings, isFirstInGroup, station });
+          const plateauStep = plateauByExercise.get(id) ?? 0;
+          const suggestion = await suggestionFor({ exercise, entry, session: sessionLike, settings, isFirstInGroup, station, isFirstOverall: firstOverall, plateauStep });
+          firstOverall = false;
           if (run !== reasonRun) return;
           const el = list.querySelector(`[data-reason-for="${id}"]`);
           if (!el) continue;
           const variant = station?.name ?? (exercise.useStations ? 'Station wählen' : '');
-          el.textContent = [variant, suggestion ? suggestion.reason : 'Noch keine Werte – erstes Mal'].filter(Boolean).join(' · ');
+          const plateauHint = plateauStep === 2 ? `Plateau: ${plateauAction(2).label}` : null;
+          el.textContent = [variant, suggestion ? suggestion.reason : 'Noch keine Werte – erstes Mal', plateauHint].filter(Boolean).join(' · ');
           el.classList.toggle('is-uncertain', Boolean(suggestion?.uncertain));
         }
       }
@@ -299,6 +380,7 @@ export async function openTrainingFlow({ onStarted, backfill = false }) {
 
     draw();
     return [
+      durationBox,
       h('p', { class: 'hint' }, 'Am Griff ziehen, um die Reihenfolge zu ändern. „Verbinden“ macht aus zwei Übungen ein Superset oder einen Komplex.'),
       list,
       h('button', { type: 'button', class: 'btn btn-ghost btn-block', onclick: () => go(2) }, icon(icons.plus), 'Übungen hinzufügen'),

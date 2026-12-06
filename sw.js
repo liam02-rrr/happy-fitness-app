@@ -1,20 +1,29 @@
 // Service Worker: speichert alle App-Dateien im Gerät, damit die App offline startet.
 // Bei jedem Release CACHE_VERSION erhöhen und neue Dateien in APP_FILES eintragen.
-const CACHE_VERSION = 'overload-v15';
+const CACHE_VERSION = 'overload-v17';
 
 // index.html fehlt absichtlich: Cloudflare leitet /index.html auf / um, und eine
 // umgeleitete Antwort darf der Service Worker nicht als Seite ausliefern.
 const APP_FILES = [
   './',
   './manifest.webmanifest',
+  './css/fonts.css',
   './css/tokens.css',
+  './vendor/fonts/inter.woff2',
+  './vendor/fonts/manrope.woff2',
+  './vendor/fonts/geist.woff2',
   './css/base.css',
   './css/components.css',
   './js/app.js',
   './js/theme.js',
   './js/db.js',
   './js/backup.js',
+  './js/csv.js',
   './js/algorithm/compare.js',
+  './js/algorithm/duration.js',
+  './js/algorithm/plateau.js',
+  './js/algorithm/selection.js',
+  './js/algorithm/volume.js',
   './js/algorithm/e1rm.js',
   './js/algorithm/jumps.js',
   './js/algorithm/loads.js',
@@ -54,6 +63,11 @@ const APP_FILES = [
   './js/ui/training.js',
   './js/ui/training-flow.js',
   './js/ui/view.js',
+  './js/models/analytics.js',
+  './js/ui/body-map.js',
+  './js/ui/charts.js',
+  './js/ui/exercise-detail.js',
+  './js/ui/stats.js',
   './assets/icons/icon-180.png',
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png',

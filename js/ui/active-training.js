@@ -18,7 +18,7 @@ import { MUSCLE_GROUPS, groupLabel } from '../models/muscles.js';
 import { listExercises, displayName, saveExercise } from '../models/exercises.js';
 import { listEquipment, optionsFor, withStation, displayNameWith, lastChoice, newEquipment, saveEquipment } from '../models/equipment.js';
 import { openExerciseEditor } from './exercise-editor.js';
-import { suggestionFor, suggestionKey, isFirstOfGroup } from '../models/suggestions.js';
+import { suggestionFor, suggestionKey, isFirstOfGroup, isFirstOverall, plateauSteps } from '../models/suggestions.js';
 import { getSettings } from '../models/settings.js';
 import { getEntries, saveSession, deleteSession, addEntry, FEELINGS, ILLNESS } from '../models/sessions.js';
 import { getSets, saveSet, deleteSet, lastExecution, initialSets, orderSets, dropDepth, matchingLastSet, setsFromSuggestion } from '../models/sets.js';
@@ -105,18 +105,21 @@ export async function openActiveTraining(session, { onChanged, mode = 'live' } =
     }
   }
 
+  const plateauByExercise = await plateauSteps();
+
   async function prepareEntry(entry) {
     const exercise = exerciseById.get(entry.exerciseId);
     if (!exercise) return false;
     const isFirstInGroup = isFirstOfGroup(entry, entryList, exerciseById);
     const station = stationOf(entry);
-    const key = suggestionKey({ settings, exercise, entry, session, isFirstInGroup, station });
+    const context = { isFirstOverall: isFirstOverall(entry, entryList), plateauStep: plateauByExercise.get(entry.exerciseId) ?? 0 };
+    const key = suggestionKey({ settings, exercise, entry, session, isFirstInGroup, station, ...context });
     const sets = setsOf(entry);
     const regenerate = sets.length === 0 || (!sets.some((set) => set.done) && entry.planKey !== key);
     if (!regenerate) return false;
 
     for (const set of sets) await deleteSet(set, []);
-    const suggestion = await suggestionFor({ exercise, entry, session, settings, isFirstInGroup, station });
+    const suggestion = await suggestionFor({ exercise, entry, session, settings, isFirstInGroup, station, ...context });
     const created = suggestion
       ? setsFromSuggestion(entry, suggestion)
       : initialSets(entry, lastByEntry.get(entry.id), settings);
