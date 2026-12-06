@@ -95,6 +95,10 @@
   --tab-active-bg: #FFFFFF;
   --tab-active-fg: #151A17;
 
+  /* Milchglas über Fotos (Chips, Foto-Knöpfe) */
+  --glass-bg: rgba(255, 255, 255, 0.88);
+  --glass-fg: #151A17;
+
   /* Vorschau-Kacheln der Farbschemata (Einstellungen → Darstellung), gelten in jedem Schema */
   --preview-sage-bg: #EEF3EF;
   --preview-sage-surface: #FFFFFF;
@@ -160,6 +164,8 @@
   --tab-icon-bg: transparent;
   --tab-active-bg: #3D7BFF;
   --tab-active-fg: #FFFFFF;
+  --glass-bg: rgba(18, 26, 43, 0.86);
+  --glass-fg: #E8ECF5;
 }
 
 /* Sand + Braun / Sand + Rot (helle Alternativen) */
@@ -186,6 +192,8 @@
   --tab-icon: #D9CCBB;
   --tab-icon-bg: #3A2D23;
   --tab-active-fg: #2A1F17;
+  --glass-bg: rgba(255, 252, 247, 0.9);
+  --glass-fg: #2A1F17;
 }
 
 :root[data-theme="sand"] {

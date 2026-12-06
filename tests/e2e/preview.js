@@ -26,6 +26,10 @@ const { BASE, launch, importNotes, startSession, exerciseId, openTraining, finis
     await tab('training', '.cta'); await shot('start');
     await tab('history', '.session-card'); await shot('verlauf');
     await tab('exercises', '.exercise-card'); await shot('uebungen');
+    await page.locator('.exercise-card', { hasText: 'Latziehen' }).first().click();
+    await page.waitForSelector('.exercise-detail'); await page.waitForTimeout(500); await shot('detail');
+    await page.evaluate(() => { const el = document.querySelector('.exercise-detail'); const s = el.closest('.view-body') || el.parentElement; s.scrollTo(0, 700); });
+    await page.waitForTimeout(200); await shot('detail-unten');
     await tab('stats', '.screen.is-active'); await shot('statistik');
     await page.evaluate(() => window.scrollTo(0, 9999)); await page.waitForTimeout(200); await shot('statistik-unten');
     await tab('settings', '.theme-option'); await shot('einstellungen');

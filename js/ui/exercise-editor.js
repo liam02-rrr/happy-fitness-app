@@ -15,6 +15,7 @@ import {
 import { DEFAULT_SETTINGS } from '../models/settings.js';
 import { numberStepper } from './set-row.js';
 import { kgStepsField } from './steps-field.js';
+import { bodyMap } from './body-map.js';
 import { saveInternalBackup } from '../db.js';
 import { listEquipment, stationFromExercise } from '../models/equipment.js';
 
@@ -126,28 +127,47 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
   });
   renderSteps();
 
-  // Spürgefühl: Muskeln der gewählten Gruppe zuerst, weitere aufklappbar
+  // Spürgefühl (SPEC 6.4): Muskel auf der Körperkarte antippen, darunter Bewertung 1–5.
+  // Die Liste aller Muskeln bleibt aufklappbar als Alternative.
   const feel = new Map(draft.feel.map(({ muscleId, rating }) => [muscleId, rating]));
-  const feelBox = h('div', {});
+  const feelBox = h('div', { class: 'feel-box' });
+  let selectedMuscle = null;
   const muscleRow = (muscle) => h('div', { class: 'feel-row' },
     h('span', { class: 'feel-label' }, muscle.label),
     ratingDots(feel.get(muscle.id) ?? 0, (rating) => {
       rating ? feel.set(muscle.id, rating) : feel.delete(muscle.id);
+      renderFeel();
     }, muscle.label)
   );
   const renderFeel = () => {
     const own = MUSCLES.filter((muscle) => muscle.group === draft.muscleGroup);
-    const others = MUSCLE_GROUPS.filter((group) => group.id !== draft.muscleGroup);
-    const othersRated = MUSCLES.some((muscle) => muscle.group !== draft.muscleGroup && feel.has(muscle.id));
+    selectedMuscle ??= own[0]?.id ?? null;
+    const selected = MUSCLES.find((muscle) => muscle.id === selectedMuscle);
+    const rated = MUSCLES.filter((muscle) => feel.has(muscle.id));
+    const list = h('details', { class: 'feel-more' },
+      h('summary', {}, 'Alle Muskeln als Liste'),
+      MUSCLE_GROUPS.map((group) => h('div', { class: 'feel-group' },
+        h('p', { class: 'feel-group-title' }, group.label),
+        h('div', { class: 'feel-list' }, MUSCLES.filter((muscle) => muscle.group === group.id).map(muscleRow))
+      )));
     feelBox.replaceChildren(
-      h('div', { class: 'feel-list' }, own.map(muscleRow)),
-      h('details', { class: 'feel-more', open: othersRated },
-        h('summary', {}, 'Weitere Muskeln'),
-        others.map((group) => h('div', { class: 'feel-group' },
-          h('p', { class: 'feel-group-title' }, group.label),
-          h('div', { class: 'feel-list' }, MUSCLES.filter((muscle) => muscle.group === group.id).map(muscleRow))
-        ))
-      )
+      bodyMap({
+        levels: feel,
+        selected: selectedMuscle,
+        onTap: (id) => {
+          selectedMuscle = id;
+          renderFeel();
+        },
+      }),
+      selected && h('div', { class: 'feel-selected' }, muscleRow(selected)),
+      rated.length
+        ? h('div', { class: 'feel-chips' }, rated.map((muscle) => h('button', {
+          type: 'button',
+          class: `feel-chip${muscle.id === selectedMuscle ? ' is-active' : ''}`,
+          onclick: () => { selectedMuscle = muscle.id; renderFeel(); },
+        }, muscle.label, h('span', { class: 'feel-chip-rating num' }, String(feel.get(muscle.id))))))
+        : h('p', { class: 'hint' }, 'Noch nichts markiert. Ohne Angabe zählt die ganze Muskelgruppe.'),
+      list
     );
   };
   renderFeel();
@@ -346,6 +366,7 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
       h('p', { class: 'form-label' }, 'Muskelgruppe'),
       pills(MUSCLE_GROUPS, draft.muscleGroup, (group) => {
         draft.muscleGroup = group;
+        selectedMuscle = null;
         renderFeel();
       })
     ),
@@ -355,7 +376,7 @@ export function openExerciseEditor(existing, { defaults = {}, onSaved } = {}) {
       toggleRow('Einseitig', draft.unilateral, (value) => { draft.unilateral = value; }, 'Wiederholungen pro Seite')
     ),
     formSection('Wo spüre ich es?',
-      h('p', { class: 'hint' }, '1 = kaum, 5 = sehr stark. Nochmal tippen setzt zurück.'),
+      h('p', { class: 'hint' }, 'Muskel antippen, dann bewerten: 1 = kaum, 5 = sehr stark. Nochmal tippen setzt zurück.'),
       feelBox
     ),
     formSection('Aufbau',
